@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'womo.';
-const APP_VERSION = 13;
+const APP_VERSION = 14;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -417,7 +417,8 @@ function vRoute(id) {
     const C = chosenOf(S); const d = ti.dates[S.id]; const st = S.status || 'offen';
     const leg = S.legIn ? `<div class="leg"><div class="rail"><i></i></div><div class="t ${S.legIn.warn ? 'warn' : ''}">${S.legIn.warn ? '⚠ ' : ''}${S.legIn.km ? '~' + S.legIn.km + ' km' : ''}${S.legIn.h ? ' · ' + hrs(S.legIn.h) : ''}${S.legIn.note ? ' · ' + esc(S.legIn.note) : ''}</div></div>` : '';
     const nCand = (S.candidates || []).filter(c => !c.dropped).length;
-    const place = C ? C.name : nCand ? `${nCand} Kandidat${nCand > 1 ? 'en' : ''}` : 'noch offen';
+    const best = !C && nCand ? bestCands(view, T, S).find(c => !c.hardFail) : null;
+    const place = C ? '⛺ ' + C.name : best ? `⛺ ${best.name} (Vorschlag${nCand > 1 ? ', ' + nCand + ' Plätze' : ''})` : 'Campingplatz noch offen';
     const ort = S.ort || 'offen';
     const pill = (ort === 'ok' ? '<span class="pill p-soft">Ort ✓</span>' : ort === 'optional' ? '<span class="pill p-opt">optional</span>' : '<span class="pill p-grey">Ort offen</span>')
       + (st === 'fest' ? '<span class="pill p-solid">Platz fest</span>' : st === 'fav' ? '<span class="pill p-soft">Platz ★</span>' : '');
