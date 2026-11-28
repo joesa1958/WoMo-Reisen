@@ -283,7 +283,7 @@ const av = w => `<span class="av ${w || 'C'}">${w ? w : 'C'}</span>`;
 function vLogin() {
   const code = isStandalone() || (lsGet('verifier', null) && !lsGet('withRedirect', false));
   return `<div class="screen"><div class="content notabs" style="justify-content:center;align-items:center;text-align:center;gap:16px">
-    <img src="apple-touch-icon.png" alt="" style="width:96px;height:96px;border-radius:22px">
+    <img src="icon-womo-180.png" alt="" style="width:96px;height:96px;border-radius:22px">
     <h1>WoMo-Reisen</h1>
     <p class="sub" style="max-width:320px">Eure Reiseplanung liegt in eurer Dropbox. Ohne Verbindung wird nichts angezeigt.</p>
     <a class="primary" data-act="login" href="${esc(loginHref(!isStandalone()))}" ${isStandalone() ? 'target="_blank" rel="noopener"' : ''} style="max-width:340px;width:100%">Verbindung zur Dropbox herstellen</a>
