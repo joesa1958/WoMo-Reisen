@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'womo.';
-const APP_VERSION = 6;
+const APP_VERSION = 7;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -305,11 +305,11 @@ function vHome() {
     const ti = tourInfo(view, T); const tot = Math.max(1, T.stations.length);
     const waiting = T.inbox.filter(x => x.status !== 'bewertet').length, open = T.reviews.filter(r => !r.done).length;
     const path = T.stations.length ? T.stations.filter((s, i) => i === 0 || i === T.stations.length - 1 || s.nights >= 3).map(s => s.name).join(' → ') : 'Noch keine Stationen';
-    return `<a class="card tripcard" href="#/r/${id}/route"><div class="ph">${open ? `<span class="pill p-bad" style="top:10px;right:10px;font-size:12px">${open} neue Bewertung${open > 1 ? 'en' : ''}</span>` : ''}${waiting ? `<span class="pill" style="left:10px;bottom:10px;background:rgba(255,255,255,.92);color:var(--warn);font-size:12px">${waiting} Eintr${waiting > 1 ? 'äge warten' : 'ag wartet'} auf Claude</span>` : ''}</div>
+    return `<div style="position:relative"><a class="card tripcard" href="#/r/${id}/route"><div class="ph">${open ? `<span class="pill p-bad" style="top:10px;right:10px;font-size:12px">${open} neue Bewertung${open > 1 ? 'en' : ''}</span>` : ''}${waiting ? `<span class="pill" style="left:10px;bottom:10px;background:rgba(255,255,255,.92);color:var(--warn);font-size:12px">${waiting} Eintr${waiting > 1 ? 'äge warten' : 'ag wartet'} auf Claude</span>` : ''}</div>
       <div class="pad stack" style="gap:6px"><div class="between"><span style="font-size:19px;font-weight:700">${esc(T.name)}</span><span class="small muted">${esc(T.period || '')}</span></div>
       <div class="small muted">${esc(path)}</div>
       <div class="progress"><span style="width:${ti.count.fest / tot * 100}%;background:var(--accent)"></span><span style="width:${ti.count.fav / tot * 100}%;background:#8FB3CC"></span></div>
-      <div class="row small muted" style="gap:14px"><span><b style="color:var(--accent)">${ti.count.fest}</b> fest</span><span><b style="color:#5B8FA8">${ti.count.fav}</b> Favorit</span><span><b>${ti.count.offen}</b> offen</span>${ti.note != null ? `<span style="margin-left:auto">Note <b style="color:var(--accent)">${num1(ti.note)}</b></span>` : ''}</div></div></a>`;
+      <div class="row small muted" style="gap:14px"><span><b style="color:var(--accent)">${ti.count.fest}</b> fest</span><span><b style="color:#5B8FA8">${ti.count.fav}</b> Favorit</span><span><b>${ti.count.offen}</b> offen</span>${ti.note != null ? `<span style="margin-left:auto">Note <b style="color:var(--accent)">${num1(ti.note)}</b></span>` : ''}</div></div></a><a class="iconbtn" href="#/r/${id}/reise" aria-label="Reise bearbeiten oder löschen" style="position:absolute;top:8px;left:8px;width:40px;height:40px;border:0;background:rgba(255,255,255,.92)">${I.pen}</a></div>`;
   }).join('');
   return `<div class="screen"><div class="hero"><img src="hero.jpg" alt=""><div class="inner">
     <div class="bar"><span style="font-size:15px;font-weight:600">${me() ? 'Hallo ' + PEOPLE[me()] : ''}</span><a class="iconbtn" href="#/einstellungen" aria-label="Einstellungen">${I.gear}</a></div><h1>WoMo-Reisen</h1></div></div>
@@ -407,7 +407,7 @@ function vRoute(id) {
       <div class="small muted">${d ? (S.nights > 1 ? `${dShort(d.from)}–${dShort(d.to)}` : dShort(d.from)) + ' · ' : ''}${S.nights} ${S.nights === 1 ? 'Nacht' : 'N.'}${compact ? '' : ' · ' + esc(place)}</div>
       ${tags ? `<div class="row" style="gap:5px;flex-wrap:wrap">${tags}</div>` : ''}</a></div>`;
   }).join('');
-  return `<div class="screen">${topHdr('#/', 'Reisen', 'Route', '', `<span class="row" style="gap:4px"><a class="toplink" href="#/r/${id}/reise">Bearbeiten</a><a class="toplink" href="#/r/${id}/verlauf">Verlauf ↺</a></span>`).replace('</h1>', `</h1>`)}
+  return `<div class="screen">${topHdr('#/', 'Reisen', 'Route', '', `<a class="toplink" href="#/r/${id}/verlauf">Verlauf ↺</a>`).replace('</h1>', `</h1>`)}
   <main class="content">
     <div class="between" style="align-items:flex-end"><span class="b">${esc(T.name)}</span>${ti.note != null ? `<span class="small muted">Tour-Note <b style="color:var(--accent);font-size:18px">${num1(ti.note)}</b></span>` : ''}</div>
     ${reason}
@@ -462,7 +462,7 @@ function vVerlauf(id) {
 }
 function vTripEdit(id) {
   const T = view.trips[id];
-  return `<div class="screen">${topHdr(`#/r/${id}/route`, 'Route', 'Reise bearbeiten', esc(T.name))}
+  return `<div class="screen">${topHdr('#/', 'Reisen', 'Reise bearbeiten', esc(T.name))}
   <main class="content notabs">
     <form class="card pad stack" data-act="tripEdit">
       <label class="field">Name der Reise<input name="name" value="${esc(T.name)}"></label>
@@ -597,7 +597,7 @@ document.addEventListener('submit', async e => {
   const r = route(), id = r.id;
   if (act === 'code') { const code = f.querySelector('input').value; if (!code.trim()) return; try { await finishLogin(code); toast('Mit Dropbox verbunden'); location.hash = '#/'; render(); await sync(true); } catch (err) { toast('Anmeldung fehlgeschlagen: ' + err.message); } }
   else if (act === 'newTrip') { const name = f.name.value.trim(); if (!name) return; const nid = 't-' + uid(); newTrip = false; commit({ t: 'addTrip', id: nid, name, period: f.period.value.trim(), start: f.start.value || '' }); location.hash = `#/r/${nid}/eingabe`; }
-  else if (act === 'tripEdit') { const name = f.name.value.trim(); if (!name) return toast('Bitte einen Namen eingeben'); commit({ t: 'setTrip', trip: id, patch: { name, period: f.period.value.trim(), start: f.start.value || '', notes: f.notes.value.replace(/\s+$/, '') } }); toast('Gespeichert'); location.hash = `#/r/${id}/route`; }
+  else if (act === 'tripEdit') { const name = f.name.value.trim(); if (!name) return toast('Bitte einen Namen eingeben'); commit({ t: 'setTrip', trip: id, patch: { name, period: f.period.value.trim(), start: f.start.value || '', notes: f.notes.value.replace(/\s+$/, '') } }); toast('Gespeichert'); location.hash = '#/'; }
   else if (act === 'inbox') { const text = f.text.value.trim(); if (!text) return; const last = view.trips[id].inbox[0]; if (last && last.text === text && Date.now() - last.ts < 10000) return; f.text.value = ''; commit({ t: 'addInbox', trip: id, item: { id: 'in-' + uid(), who: me(), text, ts: Date.now(), status: 'neu' } }); lsDel('draft-' + id); toast('Im Eingang abgelegt'); }
   else if (act === 'comment') { const inp = f.querySelector('input'); const text = inp.value.trim(); if (!text) return; commit({ t: 'comment', trip: id, s: r.sub, c: f.dataset.c, item: { id: 'cm-' + uid(), who: me(), text, ts: Date.now() } }); }
   else if (act === 'rcomment') { const inp = f.querySelector('input'); const text = inp.value.trim(); if (!text) return; commit({ t: 'rcomment', trip: id, r: f.dataset.r, item: { id: 'cm-' + uid(), who: me(), text, ts: Date.now() } }); }
