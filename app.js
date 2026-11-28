@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'womo.';
-const APP_VERSION = 12;
+const APP_VERSION = 13;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -64,6 +64,7 @@ function ensure(doc) {
   return doc;
 }
 const findSt = (T, id) => T.stations.find(s => s.id === id);
+const ORT = { offen: 'Ort offen', ok: 'Ort bestätigt', optional: 'optional' };
 /* Zuhause: Start und Ende jeder Route (Adresse nur in der Dropbox, Stammprofil profile.home; pro Reise abweichend T.home) */
 function homeOf(doc, T) { const H = (T && T.home) || doc.profile.home; return H && H.lat != null ? H : null; }
 
@@ -107,8 +108,12 @@ function applyOp(doc, op) {
       return;
     }
     case 'setStation': { const S = findSt(T, op.s); if (!S) return; const before = clone(S); Object.assign(S, op.patch);
-      const what = op.patch.status ? `${S.name}: ${({ fest: 'fest', fav: 'Favorit', offen: 'offen' })[op.patch.status]}` : op.patch.nights != null ? `${S.name}: ${op.patch.nights} Nächte (vorher ${before.nights})` : op.patch.chosen ? `${S.name}: Platz gewählt` : `${S.name} geändert`;
+      const what = op.patch.ort ? `${S.name}: ${ORT[op.patch.ort]}` : op.patch.status ? `${S.name}: ${({ fest: 'fest', fav: 'Favorit', offen: 'offen' })[op.patch.status]}` : op.patch.nights != null ? `${S.name}: ${op.patch.nights} Nächte (vorher ${before.nights})` : op.patch.chosen ? `${S.name}: Platz gewählt` : `${S.name} geändert`;
       pushHistory(T, op, what, []); return; }
+    case 'delStation': { const i = T.stations.findIndex(x => x.id === op.s); if (i < 0) return; const [S] = T.stations.splice(i, 1); const N = T.stations[i];
+      if (N) { N.legIn = Object.assign({}, N.legIn || {}, { warn: true, note: `Etappe geändert (${S.name} entfernt) – Claude rechnet beim nächsten Anstoß neu` }); }
+      else if (T.homeLeg) T.homeLeg = Object.assign({}, T.homeLeg, { warn: true, note: `Rückfahrt geändert (${S.name} entfernt) – Claude rechnet neu` });
+      pushHistory(T, op, `${S.name} aus der Route entfernt`, [`${S.nights} ${S.nights === 1 ? 'Nacht' : 'Nächte'}`]); return; }
     case 'dropCand': { const S = findSt(T, op.s); if (!S) return; const C = (S.candidates || []).find(c => c.id === op.c); if (C) C.dropped = !C.dropped; if (S.chosen === op.c && C && C.dropped) S.chosen = null; return; }
     case 'comment': { const S = findSt(T, op.s); const C = S && (S.candidates || []).find(c => c.id === op.c); const tgt = C || S; if (!tgt) return; tgt.comments = tgt.comments || []; if (!tgt.comments.some(x => x.id === op.item.id)) tgt.comments.push(op.item); return; }
     case 'rcomment': { const R = T.reviews.find(x => x.id === op.r); if (!R) return; R.comments = R.comments || []; if (!R.comments.some(x => x.id === op.item.id)) R.comments.push(op.item); return; }
@@ -413,9 +418,11 @@ function vRoute(id) {
     const leg = S.legIn ? `<div class="leg"><div class="rail"><i></i></div><div class="t ${S.legIn.warn ? 'warn' : ''}">${S.legIn.warn ? '⚠ ' : ''}${S.legIn.km ? '~' + S.legIn.km + ' km' : ''}${S.legIn.h ? ' · ' + hrs(S.legIn.h) : ''}${S.legIn.note ? ' · ' + esc(S.legIn.note) : ''}</div></div>` : '';
     const nCand = (S.candidates || []).filter(c => !c.dropped).length;
     const place = C ? C.name : nCand ? `${nCand} Kandidat${nCand > 1 ? 'en' : ''}` : 'noch offen';
-    const pill = st === 'fest' ? '<span class="pill p-solid">fest</span>' : st === 'fav' ? '<span class="pill p-soft">Favorit</span>' : '<span class="pill p-grey">offen</span>';
+    const ort = S.ort || 'offen';
+    const pill = (ort === 'ok' ? '<span class="pill p-soft">Ort ✓</span>' : ort === 'optional' ? '<span class="pill p-opt">optional</span>' : '<span class="pill p-grey">Ort offen</span>')
+      + (st === 'fest' ? '<span class="pill p-solid">Platz fest</span>' : st === 'fav' ? '<span class="pill p-soft">Platz ★</span>' : '');
     const tags = compact ? '' : (S.tags || []).map(t => `<span class="tag ${t.startsWith('!') ? 'warn' : t.startsWith('+') ? 'info' : ''}">${esc(t.replace(/^[!+]/, ''))}</span>`).join('');
-    return (compact ? '' : leg) + `<div class="stop"><div class="rail"><i class="${st === 'fest' ? 'fest' : ''}"></i></div><a class="card" href="#/r/${id}/station/${S.id}">
+    return (compact ? '' : leg) + `<div class="stop ${ort === 'optional' ? 'opt' : ''}"><div class="rail"><i class="${st === 'fest' ? 'fest' : ''}"></i></div><a class="card" href="#/r/${id}/station/${S.id}">
       <div class="between"><span class="b">${esc(S.name)}</span><span class="row" style="gap:6px">${S._sc != null ? `<b style="color:var(--accent)">${num1(S._sc)}</b>` : ''}${pill}</span></div>
       <div class="small muted">${d ? (S.nights > 1 ? `${dShort(d.from)}–${dShort(d.to)}` : dShort(d.from)) + ' · ' : ''}${S.nights} ${S.nights === 1 ? 'Nacht' : 'N.'}${compact ? '' : ' · ' + esc(place)}</div>
       ${tags ? `<div class="row" style="gap:5px;flex-wrap:wrap">${tags}</div>` : ''}</a></div>`;
@@ -461,6 +468,10 @@ function vStation(id, sid) {
   };
   return `<div class="screen">${topHdr(`#/r/${id}/route`, 'Route', S.name, `${d ? (S.nights > 1 ? dShort(d.from) + '–' + dShort(d.to) : dShort(d.from)) + ' · ' : ''}${S.nights} ${S.nights === 1 ? 'Nacht' : 'Nächte'} · ${cands.length} Kandidat${cands.length === 1 ? '' : 'en'}`)}
   <main class="content">
+    <div class="card pad stack" style="gap:8px"><div class="between"><span class="b">Ort</span><span class="tiny muted">Campingplatz wählt ihr unten</span></div>
+      <div class="seg" style="grid-template-columns:repeat(3,minmax(0,1fr))">${['offen', 'ok', 'optional'].map(k => `<button class="${(S.ort || 'offen') === k ? 'on' : ''}" data-act="ort" data-o="${k}">${k === 'offen' ? 'offen' : k === 'ok' ? 'bestätigt' : 'optional'}</button>`).join('')}</div>
+      <div class="tiny muted">${(S.ort || 'offen') === 'ok' ? 'Bestätigt: Claude schlägt diesen Ort nicht mehr zum Streichen vor.' : (S.ort === 'optional') ? 'Optional: bleibt in der Route, kann bei Zeitmangel entfallen.' : 'Offen: Vorschlag, noch nicht entschieden.'}</div>
+      <button class="secondary danger" data-act="delStation" style="min-height:40px">Ort aus der Route entfernen</button></div>
     ${S.note ? `<div class="card pad small" style="white-space:pre-wrap">${esc(S.note)}</div>` : ''}
     ${cands.map((c, i) => ccard(c, i === 0)).join('') || '<div class="card empty">Noch keine Kandidaten.</div>'}
     <div class="card pad between"><span>Nächte</span><span class="stepper"><button data-act="nights" data-d="-1" aria-label="weniger">−</button><b style="font-size:18px">${S.nights}</b><button data-act="nights" data-d="1" aria-label="mehr">+</button></span></div>
@@ -612,6 +623,8 @@ document.addEventListener('click', async e => {
     case 'allCrit': showAll[el.dataset.c] = !showAll[el.dataset.c]; render(); break;
     case 'pick': { const S = findSt(view.trips[id], r.sub); const st = el.dataset.st; const same = S.chosen === el.dataset.c && S.status === st;
       commit({ t: 'setStation', trip: id, s: r.sub, patch: same ? { status: 'offen' } : { chosen: el.dataset.c, status: st } }); break; }
+    case 'ort': { const S = findSt(view.trips[id], r.sub); if (S && (S.ort || 'offen') !== el.dataset.o) commit({ t: 'setStation', trip: id, s: r.sub, patch: { ort: el.dataset.o } }); break; }
+    case 'delStation': { const S = findSt(view.trips[id], r.sub); if (S && confirm(`„${S.name}“ aus der Route entfernen?\n\nLässt sich im Verlauf zurücknehmen.`)) { commit({ t: 'delStation', trip: id, s: S.id }); location.hash = `#/r/${id}/route`; toast('Ort entfernt'); } break; }
     case 'drop': commit({ t: 'dropCand', trip: id, s: r.sub, c: el.dataset.c }); break;
     case 'nights': { const S = findSt(view.trips[id], r.sub); const n = Math.max(1, (+S.nights || 1) + (+el.dataset.d)); commit({ t: 'setStation', trip: id, s: r.sub, patch: { nights: n } }); break; }
     case 'restore': { const H = view.trips[id].history.find(h => h.id === el.dataset.h); if (H && confirm(`Route auf den Stand „${H.title}“ zurücksetzen?`)) { commit({ t: 'restore', trip: id, h: H.id }); toast('Zurückgesetzt'); } break; }

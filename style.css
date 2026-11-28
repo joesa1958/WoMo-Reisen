@@ -129,3 +129,7 @@ input[type=text], input[type=date], input:not([type]), textarea, select { border
 .empty { padding: 18px 16px; color: var(--muted); font-size: 15px; text-align: center; }
 #toast { position: fixed; left: 50%; bottom: calc(96px + var(--safe-bottom)); transform: translateX(-50%) translateY(20px); background: rgba(28,36,33,.92); color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 15px; opacity: 0; pointer-events: none; transition: all .2s; max-width: 90vw; z-index: 50; }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+.p-opt { background: #fff; color: var(--muted); border: 1px dashed #B9B7AF; }
+.stop.opt .card { border-style: dashed; opacity: .8; }
+.stop .between .row .pill + .pill { margin-left: 0; }

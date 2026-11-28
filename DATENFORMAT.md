@@ -30,7 +30,7 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
         "done": { "k", "who", "ts" }                      // gesetzt von der App beim Übernehmen
       }],
       "stations": [{
-        "id": "s-…", "name", "nights": 3, "status": "offen|fav|fest", "chosen": "c-…|null",
+        "id": "s-…", "name", "nights": 3, "ort": "offen|ok|optional", "status": "offen|fav|fest" (Campingplatz), "chosen": "c-…|null",
         "lat"?, "lon"?, "note"?, "tags": ["Zwischenstopp", "+Info (blau)", "!Hinweis (gelb)"],
         "legIn": { "km", "h", "toll"?, "warn": true|false, "note"? },   // Etappe von der vorigen Station hierher
         "candidates": [{
@@ -57,5 +57,5 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
 1. Datei frisch lesen. Nur Einträge mit `status: "neu"` bearbeiten.
 2. Je Eintrag (oder sinnvoll zusammengefasst) prüfen: Fakten, harte Regeln aus dem Stammprofil, Note, **lohnt der Einbau?**, Auswirkungen (Strecke, Nächte, Termine, Kosten, Tour-Note vorher/nachher), Alternativen A–D mit `ops`, Empfehlung.
 3. Gegenvorschläge (`re` gesetzt) in der genannten Bewertung als neue Alternative(n) E, F … mit `ops` ergänzen oder eine neue Bewertung anlegen. Sonst: Review anlegen, Eintrag auf `bewertet` setzen und `review` verknüpfen. Kandidaten/Kommentare ergänzen, Rückfragen (`comments` mit `who: "C"`) beantworten.
-4. **Nichts an der Route selbst ändern** – Änderungen nur als Alternativen; entschieden wird in der App. Als `fest` markierte Stationen nie anfassen.
+4. **Nichts an der Route selbst ändern** – Änderungen nur als Alternativen; entschieden wird in der App. Als `fest` markierte Stationen und Orte mit `ort: "ok"` (bestätigt) nie anfassen oder zum Streichen vorschlagen; `optional` darf als Kürzungsvorschlag genannt werden. Etappen mit Hinweis „rechnet … neu“ (nach Entfernen eines Orts) beim nächsten Lauf als Bewertung mit korrigierten `legIn`/`homeLeg` vorschlagen.
 5. Vor dem Schreiben Bescheid geben, was eingetragen wird.
