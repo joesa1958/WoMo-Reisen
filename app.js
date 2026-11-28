@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'womo.';
-const APP_VERSION = 9;
+const APP_VERSION = 10;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -91,6 +91,7 @@ function applyOp(doc, op) {
     case 'delTrip': delete doc.trips[op.trip]; doc.order = doc.order.filter(x => x !== op.trip); return;
     case 'setWeight': T.weights[op.key] = op.val; return;
     case 'addInbox': if (!T.inbox.some(x => x.id === op.item.id)) T.inbox.unshift(op.item); return;
+    case 'nudge': { const txt = `Bitte Eingang von WoMo-Reisen verarbeiten (Reise „${el.dataset.t}“).`; try { navigator.clipboard.writeText(txt); toast('Satz kopiert – in Claude einfügen und senden'); } catch (err) { toast(txt); } break; }
     case 'delInbox': T.inbox = T.inbox.filter(x => x.id !== op.id); return;
     case 'vote': { const R = T.reviews.find(x => x.id === op.r); if (R && !R.done) { R.votes = R.votes || {}; R.votes[op.who] = op.k; } return; }
     case 'decide': {
@@ -339,7 +340,8 @@ function vEingabe(id) {
     </form>
     <div class="card" style="overflow:hidden"><div class="between pad" style="padding-bottom:4px"><span class="label" style="padding:0">Zuletzt abgelegt</span><span class="small muted">${waiting ? `${waiting} warte${waiting > 1 ? 'n' : 't'} auf Claude` : 'alles bewertet'}</span></div>
       ${list || '<div class="empty">Noch nichts abgelegt.</div>'}</div>
-    <div class="tiny muted" style="text-align:center">Neues gesammelt? Im Chat sagen: „Bitte Eingang von ${esc(T.name)} verarbeiten“.</div>
+    <a class="secondary" href="https://claude.ai/new" target="_blank" rel="noopener" data-act="nudge" data-t="${esc(T.name)}" style="min-height:48px">${waiting ? `Claude anstoßen (${waiting} neu)` : 'Claude anstoßen'}</a>
+    <div class="tiny muted" style="text-align:center">Kopiert den passenden Satz und öffnet Claude – dort nur noch einfügen und senden.${view.profile.autoTime ? `<br>Außerdem schaut Claude jeden Abend um ${esc(view.profile.autoTime)} Uhr selbst nach (iMac muss an sein).` : ''}</div>
   </main>${tabs(id, 'eingabe')}</div>`;
 }
 const verdictPill = v => v === 'lohnt' ? '<span class="pill p-ok">lohnt sich</span>' : v === 'knapp' ? '<span class="pill p-warn">knapp</span>' : v === 'nein' ? '<span class="pill p-bad">lohnt nicht</span>' : v ? `<span class="pill p-grey">${esc(v)}</span>` : '';
