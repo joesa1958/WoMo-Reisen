@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'womo.';
-const APP_VERSION = 3;
+const APP_VERSION = 4;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -326,7 +326,7 @@ function vHome() {
 function vEingabe(id) {
   const T = view.trips[id];
   const list = T.inbox.slice(0, 30).map(x => `<div class="entry">${av(x.who)}<span class="txt">${esc(x.text)}${x.file ? `<br><span class="tiny muted">📎 ${esc(x.file.split('/').pop())}</span>` : ''}<br><span class="tiny muted">${esc(PEOPLE[x.who] || '')} · ${fmtWhen(x.ts)}</span></span>
-    ${x.status === 'bewertet' ? `<span class="pill p-ok">bewertet</span>` : `<span class="pill p-bad">neu</span>`}</div>`).join('');
+    <span class="stack" style="gap:4px;align-items:flex-end">${x.status === 'bewertet' ? `<span class="pill p-ok">bewertet</span>` : `<span class="pill p-bad">neu</span>`}<button class="toplink tiny danger" data-act="delInbox" data-i="${x.id}" aria-label="Eintrag löschen" style="min-height:32px;padding:0 2px">Löschen</button></span></div>`).join('');
   const waiting = T.inbox.filter(x => x.status !== 'bewertet').length;
   return `<div class="screen">${topHdr('#/', 'Reisen', `${T.name} · Eingabe`, 'Alles rein – Claude sortiert, prüft und bewertet')}
   <main class="content">
@@ -559,6 +559,7 @@ document.addEventListener('click', async e => {
       if (el.dataset.force && !confirm(`Ohne Einigkeit „${O.title}“ übernehmen?`)) break;
       commit({ t: 'decide', trip: id, r: R.id, k: O.k }); toast(`${O.k} übernommen – im Verlauf rückgängig zu machen`); break;
     }
+    case 'delInbox': { const x = view.trips[id].inbox.find(y => y.id === el.dataset.i); if (x && confirm(`„${x.text.slice(0, 60)}${x.text.length > 60 ? '…' : ''}“ löschen?${x.status === 'bewertet' ? '\n\nDie Bewertung dazu bleibt erhalten.' : ''}`)) { commit({ t: 'delInbox', trip: id, id: x.id }); toast('Gelöscht'); } break; }
     case 'mode': routeMode = el.dataset.m; lsSet('routeMode', routeMode); render(); break;
     case 'mapBig': mapBig = !mapBig; render(); break;
     case 'allCrit': showAll[el.dataset.c] = !showAll[el.dataset.c]; render(); break;
