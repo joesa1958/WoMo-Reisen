@@ -36,7 +36,7 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
         "candidates": [{
           "id": "c-…", "name", "place", "lat", "lon", "price" (EUR/Nacht),
           "scores": { "sanitaer": 8, … },                 // 0–10 je Kriterium; bei Abzugs-Kriterien = Stärke des Mangels
-          "hardFail"?: true, "checks": ["✓ Hunde", "? Waschmaschine", "✗ …"],
+          "hardFail"?: true, "clarify"?: ["Hundeerlaubnis anfragen"], "checks": ["✓ Hunde", "? Waschmaschine", "✗ …"],
           "summary", "links": [{ "title", "url" }], "comments": [{ "id", "who": "J|A|C", "text", "ts" }], "dropped"?: true
         }]
       }],
@@ -57,6 +57,6 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
 1. Datei frisch lesen. Nur Einträge mit `status: "neu"` bearbeiten.
 2. Je Eintrag (oder sinnvoll zusammengefasst) prüfen: Fakten, harte Regeln aus dem Stammprofil, Note, **lohnt der Einbau?**, Auswirkungen (Strecke, Nächte, Termine, Kosten, Tour-Note vorher/nachher), Alternativen A–D mit `ops`, Empfehlung.
 3. Gegenvorschläge (`re` gesetzt) in der genannten Bewertung als neue Alternative(n) E, F … mit `ops` ergänzen oder eine neue Bewertung anlegen. Sonst: Review anlegen, Eintrag auf `bewertet` setzen und `review` verknüpfen. Kandidaten/Kommentare ergänzen, Rückfragen (`comments` mit `who: "C"`) beantworten.
-4. **Hunde:** Reist der Hund mit, sind Plätze ohne bestätigte Hundeerlaubnis tabu (`hardFail: true`) – auch bei unklaren oder widersprüchlichen Angaben, bis der Platz zusagt.
+4. **Hunde:** Reist der Hund mit, sind Plätze mit bestätigtem Hundeverbot tabu (`hardFail: true`). Unklare oder widersprüchliche Angaben **nicht** ausschließen, sondern als `clarify` („Hundeerlaubnis anfragen“) markieren – der Platz bleibt im Rennen, bis Jörg/Anne ihn in der App als geklärt markieren oder verwerfen. Gleiches gilt für andere offene Muss-Fragen (z. B. Zufahrt).
 5. **Nichts an der Route selbst ändern** – Änderungen nur als Alternativen; entschieden wird in der App. Als `fest` markierte Stationen und Orte mit `ort: "ok"` (bestätigt) nie anfassen oder zum Streichen vorschlagen; `optional` darf als Kürzungsvorschlag genannt werden. Etappen mit Hinweis „rechnet … neu“ (nach Entfernen eines Orts) beim nächsten Lauf als Bewertung mit korrigierten `legIn`/`homeLeg` vorschlagen.
 6. Vor dem Schreiben Bescheid geben, was eingetragen wird.

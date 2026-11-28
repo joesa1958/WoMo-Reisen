@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'womo.';
-const APP_VERSION = 14;
+const APP_VERSION = 15;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -114,6 +114,7 @@ function applyOp(doc, op) {
       if (N) { N.legIn = Object.assign({}, N.legIn || {}, { warn: true, note: `Etappe geändert (${S.name} entfernt) – Claude rechnet beim nächsten Anstoß neu` }); }
       else if (T.homeLeg) T.homeLeg = Object.assign({}, T.homeLeg, { warn: true, note: `Rückfahrt geändert (${S.name} entfernt) – Claude rechnet neu` });
       pushHistory(T, op, `${S.name} aus der Route entfernt`, [`${S.nights} ${S.nights === 1 ? 'Nacht' : 'Nächte'}`]); return; }
+    case 'clarified': { const S = findSt(T, op.s); const C = S && (S.candidates || []).find(c => c.id === op.c); if (C) { C.clarify = (C.clarify || []).filter(x => x !== op.item); if (!C.clarify.length) delete C.clarify; } return; }
     case 'dropCand': { const S = findSt(T, op.s); if (!S) return; const C = (S.candidates || []).find(c => c.id === op.c); if (C) C.dropped = !C.dropped; if (S.chosen === op.c && C && C.dropped) S.chosen = null; return; }
     case 'comment': { const S = findSt(T, op.s); const C = S && (S.candidates || []).find(c => c.id === op.c); const tgt = C || S; if (!tgt) return; tgt.comments = tgt.comments || []; if (!tgt.comments.some(x => x.id === op.item.id)) tgt.comments.push(op.item); return; }
     case 'rcomment': { const R = T.reviews.find(x => x.id === op.r); if (!R) return; R.comments = R.comments || []; if (!R.comments.some(x => x.id === op.item.id)) R.comments.push(op.item); return; }
@@ -418,7 +419,8 @@ function vRoute(id) {
     const leg = S.legIn ? `<div class="leg"><div class="rail"><i></i></div><div class="t ${S.legIn.warn ? 'warn' : ''}">${S.legIn.warn ? '⚠ ' : ''}${S.legIn.km ? '~' + S.legIn.km + ' km' : ''}${S.legIn.h ? ' · ' + hrs(S.legIn.h) : ''}${S.legIn.note ? ' · ' + esc(S.legIn.note) : ''}</div></div>` : '';
     const nCand = (S.candidates || []).filter(c => !c.dropped).length;
     const best = !C && nCand ? bestCands(view, T, S).find(c => !c.hardFail) : null;
-    const place = C ? '⛺ ' + C.name : best ? `⛺ ${best.name} (Vorschlag${nCand > 1 ? ', ' + nCand + ' Plätze' : ''})` : 'Campingplatz noch offen';
+    const shown = C || best; const open = shown && (shown.clarify || []).length ? ' · ⚠ zu klären' : '';
+    const place = (C ? '⛺ ' + C.name : best ? `⛺ ${best.name} (Vorschlag${nCand > 1 ? ', ' + nCand + ' Plätze' : ''})` : 'Campingplatz noch offen') + open;
     const ort = S.ort || 'offen';
     const pill = (ort === 'ok' ? '<span class="pill p-soft">Ort ✓</span>' : ort === 'optional' ? '<span class="pill p-opt">optional</span>' : '<span class="pill p-grey">Ort offen</span>')
       + (st === 'fest' ? '<span class="pill p-solid">Platz fest</span>' : st === 'fav' ? '<span class="pill p-soft">Platz ★</span>' : '');
@@ -460,6 +462,7 @@ function vStation(id, sid) {
       <div class="between" style="align-items:flex-start"><div><div class="b">${esc(C.name)}</div><div class="small muted">${esc(C.place || '')}${C.price ? ' · ca. EUR ' + C.price + ',- / Nacht' : ''}</div></div>
         <div style="text-align:center"><div style="font-size:24px;font-weight:800;color:var(--accent);line-height:1">${num1(sc)}</div><div class="tiny muted">Note</div></div></div>
       ${checks ? `<div class="row" style="gap:6px;flex-wrap:wrap">${checks}</div>` : ''}
+      ${(C.clarify || []).length ? `<div class="card pad stack" style="gap:6px;background:var(--warn-bg);border-color:transparent"><span class="small b" style="color:var(--warn)">⚠ Zu klären – bleibt im Rennen, bis die Antwort da ist</span>${C.clarify.map(x => `<div class="between small"><span>${esc(x)}</span><button class="secondary" data-act="clarified" data-c="${C.id}" data-i="${esc(x)}" style="min-height:34px">Geklärt ✓</button></div>`).join('')}<span class="tiny muted">Ist die Antwort nein: „Verwerfen“.</span></div>` : ''}
       ${C.summary ? `<div class="small">${esc(C.summary)}</div>` : ''}
       ${shown.length ? `<div class="bars">${shown.map(k => bar2(critLabel(view, k), W[k], C.scores[k])).join('')}${keys.length > 6 ? `<button class="toplink small" data-act="allCrit" data-c="${C.id}" style="padding:0;min-height:32px">${showAll[C.id] ? 'Weniger anzeigen' : `Alle ${keys.length} Kriterien anzeigen`}</button>` : ''}</div>` : ''}
       ${(C.links || []).length ? `<div class="small">${C.links.map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title)}</a>`).join(' · ')}</div>` : ''}
@@ -626,6 +629,7 @@ document.addEventListener('click', async e => {
       commit({ t: 'setStation', trip: id, s: r.sub, patch: same ? { status: 'offen' } : { chosen: el.dataset.c, status: st } }); break; }
     case 'ort': { const S = findSt(view.trips[id], r.sub); if (S && (S.ort || 'offen') !== el.dataset.o) commit({ t: 'setStation', trip: id, s: r.sub, patch: { ort: el.dataset.o } }); break; }
     case 'delStation': { const S = findSt(view.trips[id], r.sub); if (S && confirm(`„${S.name}“ aus der Route entfernen?\n\nLässt sich im Verlauf zurücknehmen.`)) { commit({ t: 'delStation', trip: id, s: S.id }); location.hash = `#/r/${id}/route`; toast('Ort entfernt'); } break; }
+    case 'clarified': commit({ t: 'clarified', trip: id, s: r.sub, c: el.dataset.c, item: el.dataset.i }); toast('Als geklärt markiert'); break;
     case 'drop': commit({ t: 'dropCand', trip: id, s: r.sub, c: el.dataset.c }); break;
     case 'nights': { const S = findSt(view.trips[id], r.sub); const n = Math.max(1, (+S.nights || 1) + (+el.dataset.d)); commit({ t: 'setStation', trip: id, s: r.sub, patch: { nights: n } }); break; }
     case 'restore': { const H = view.trips[id].history.find(h => h.id === el.dataset.h); if (H && confirm(`Route auf den Stand „${H.title}“ zurücksetzen?`)) { commit({ t: 'restore', trip: id, h: H.id }); toast('Zurückgesetzt'); } break; }
