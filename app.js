@@ -319,7 +319,7 @@ function vHome() {
       ${newTrip ? `<form class="card pad stack" data-act="newTrip"><label class="field">Name der Reise<input name="name" placeholder="z. B. Baltikum" autofocus></label><label class="field">Zeitraum, grob oder genau (optional)<input name="period" placeholder="z. B. Juni/Juli, ca. 6 Wochen"></label><label class="field">Erster Reisetag (optional)<input name="start" type="date"></label><div class="row"><button class="primary" style="flex:1">Anlegen</button><button type="button" class="secondary" data-act="newTripCancel">Abbrechen</button></div></form>`
         : `<button class="dash" data-act="newTripOpen">+ Neue Reise planen</button>`}
       <div class="label">Grundlagen</div>
-      <a class="card pad row" href="#/profil" style="text-decoration:none;color:inherit"><span class="iconbtn" style="border:0;background:var(--accent-soft)">${I.van}</span><span style="flex:1"><span class="b" style="display:block">Stammprofil</span><span class="small muted">Wohnmobil · Lina · Fahrstil · Gewichte</span></span>${I.chev}</a>
+      <a class="card pad row" href="#/profil" style="text-decoration:none;color:inherit"><span class="iconbtn" style="border:0;background:var(--accent-soft)">${I.van}</span><span style="flex:1"><span class="b" style="display:block">Stammprofil</span><span class="small muted">${esc([...(view.profile.info || []).map(x => x.title), 'Gewichte'].join(' · '))}</span></span>${I.chev}</a>
       <a class="foot" href="#/einstellungen" data-status></a>
     </main></div>`;
 }
