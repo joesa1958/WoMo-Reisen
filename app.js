@@ -8,9 +8,23 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'womo.';
-const APP_VERSION = 15;
+const APP_VERSION = 16;
 
 /* ---------- Hilfen ---------- */
+/* Was steht für Claude an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
+function claudeTodo(T) {
+  const out = [];
+  const lastNotC = cs => { const c = (cs || []).filter(Boolean); return c.length && c[c.length - 1].who !== 'C'; };
+  const nNeu = (T.inbox || []).filter(x => x.status !== 'bewertet').length; if (nNeu) out.push(`${nNeu} neu`);
+  const nCom = (T.reviews || []).filter(r => !r.done && lastNotC(r.comments)).length
+    + (T.stations || []).reduce((a, s) => a + (s.candidates || []).filter(c => !c.dropped && lastNotC(c.comments)).length, 0);
+  if (nCom) out.push(`${nCom} Rückfrage${nCom > 1 ? 'n' : ''}`);
+  const nLeer = (T.stations || []).filter(s => !(s.candidates || []).some(c => !c.dropped)).length; if (nLeer) out.push(`${nLeer} ohne Platz`);
+  const nLeg = (T.stations || []).filter(s => s.legIn && /neu$/.test(s.legIn.note || '')).length; if (nLeg) out.push(`${nLeg} Etappe${nLeg > 1 ? 'n' : ''} neu rechnen`);
+  return out;
+}
+const claudeTodoAll = () => (view.order || []).some(i => view.trips[i] && claudeTodo(view.trips[i]).length);
+
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -340,7 +354,7 @@ function vEingabe(id) {
   const T = view.trips[id];
   const list = T.inbox.slice(0, 30).map(x => `<div class="entry">${av(x.who)}<span class="txt">${esc(x.text)}${x.file ? `<br><span class="tiny muted">📎 ${esc(x.file.split('/').pop())}</span>` : ''}<br><span class="tiny muted">${esc(PEOPLE[x.who] || '')} · ${fmtWhen(x.ts)}</span></span>
     <span class="stack" style="gap:4px;align-items:flex-end">${x.status === 'bewertet' ? `<span class="pill p-ok">bewertet</span>` : `<span class="pill p-bad">neu</span>`}<button class="toplink tiny danger" data-act="delInbox" data-i="${x.id}" aria-label="Eintrag löschen" style="min-height:32px;padding:0 2px">Löschen</button></span></div>`).join('');
-  const waiting = T.inbox.filter(x => x.status !== 'bewertet').length;
+  const waiting = T.inbox.filter(x => x.status !== 'bewertet').length, todo = claudeTodo(T), anyTodo = claudeTodoAll();
   return `<div class="screen">${topHdr('#/', 'Reisen', `${T.name} · Eingabe`, 'Alles rein – Claude sortiert, prüft und bewertet')}
   <main class="content">
     <form class="bigform" data-act="inbox"><label class="vh" for="idee">Idee, Vorschlag, Kriterium oder Link</label>
@@ -351,8 +365,8 @@ function vEingabe(id) {
     </form>
     <div class="card" style="overflow:hidden"><div class="between pad" style="padding-bottom:4px"><span class="label" style="padding:0">Zuletzt abgelegt</span><span class="small muted">${waiting ? `${waiting} warte${waiting > 1 ? 'n' : 't'} auf Claude` : 'alles bewertet'}</span></div>
       ${list || '<div class="empty">Noch nichts abgelegt.</div>'}</div>
-    <a class="secondary" href="${NUDGE_URL}" target="_blank" rel="noopener" data-act="nudge" style="min-height:48px">${waiting ? `Claude anstoßen (${waiting} neu)` : 'Claude anstoßen'}</a>
-    <div class="tiny muted" style="text-align:center">Kopiert den passenden Satz und öffnet Claude – dort nur noch einfügen und senden.${view.profile.autoTime ? `<br>Außerdem schaut Claude jeden Abend um ${esc(view.profile.autoTime)} Uhr selbst nach (iMac muss an sein).` : ''}</div>
+    ${todo.length || anyTodo ? `<a class="secondary" href="${NUDGE_URL}" target="_blank" rel="noopener" data-act="nudge" style="min-height:48px">Claude anstoßen${todo.length ? ` (${esc(todo.join(' · '))})` : ''}</a>` : '<span class="secondary off" aria-disabled="true" style="min-height:48px">Claude anstoßen</span>'}
+    <div class="tiny muted" style="text-align:center">${todo.length || anyTodo ? `${!todo.length ? 'Bei dieser Reise steht nichts an, aber bei einer anderen. ' : ''}Kopiert den passenden Satz und öffnet Claude – dort nur noch einfügen und senden.` : 'Im Moment steht für Claude nichts an.'}${view.profile.autoTime ? `<br>Außerdem schaut Claude jeden Abend um ${esc(view.profile.autoTime)} Uhr selbst nach (iMac muss an sein).` : ''}</div>
   </main>${tabs(id, 'eingabe')}</div>`;
 }
 const verdictPill = v => v === 'lohnt' ? '<span class="pill p-ok">lohnt sich</span>' : v === 'knapp' ? '<span class="pill p-warn">knapp</span>' : v === 'nein' ? '<span class="pill p-bad">lohnt nicht</span>' : v ? `<span class="pill p-grey">${esc(v)}</span>` : '';

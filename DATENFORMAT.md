@@ -54,7 +54,7 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
 
 ## Arbeitsweise Claude („Bitte Eingang verarbeiten“)
 
-1. Datei frisch lesen. Nur Einträge mit `status: "neu"` bearbeiten.
+1. Datei frisch lesen. Bearbeiten: Einträge mit `status: "neu"`, unbeantwortete Kommentare (letzter nicht von `C`), **Stationen ohne Campingplatz-Kandidaten** (konkrete Plätze vorschlagen; passt die Route grob nicht zum Zeitraum, vollständigen Routenvorschlag als Bewertung anlegen) und Etappen mit „rechnet … neu“. Die App graut „Claude anstoßen“ aus, wenn nichts davon ansteht.
 2. Je Eintrag (oder sinnvoll zusammengefasst) prüfen: Fakten, harte Regeln aus dem Stammprofil, Note, **lohnt der Einbau?**, Auswirkungen (Strecke, Nächte, Termine, Kosten, Tour-Note vorher/nachher), Alternativen A–D mit `ops`, Empfehlung.
 3. Gegenvorschläge (`re` gesetzt) in der genannten Bewertung als neue Alternative(n) E, F … mit `ops` ergänzen oder eine neue Bewertung anlegen. Sonst: Review anlegen, Eintrag auf `bewertet` setzen und `review` verknüpfen. Kandidaten/Kommentare ergänzen, Rückfragen (`comments` mit `who: "C"`) beantworten.
 4. **Hunde:** Reist der Hund mit, sind Plätze mit bestätigtem Hundeverbot tabu (`hardFail: true`). Unklare oder widersprüchliche Angaben **nicht** ausschließen, sondern als `clarify` („Hundeerlaubnis anfragen“) markieren – der Platz bleibt im Rennen, bis Jörg/Anne ihn in der App als geklärt markieren oder verwerfen. Gleiches gilt für andere offene Muss-Fragen (z. B. Zufahrt).

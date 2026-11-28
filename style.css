@@ -133,3 +133,4 @@ input[type=text], input[type=date], input:not([type]), textarea, select { border
 .p-opt { background: #fff; color: var(--muted); border: 1px dashed #B9B7AF; }
 .stop.opt .card { border-style: dashed; opacity: .8; }
 .stop .between .row .pill + .pill { margin-left: 0; }
+.secondary.off { color: #A8A8A8; background: #F4F4F4; border-color: #E6E6E6; pointer-events: none; }
