@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'womo.';
-const APP_VERSION = 17;
+const APP_VERSION = 18;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für Claude an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -81,6 +81,28 @@ const findSt = (T, id) => T.stations.find(s => s.id === id);
 const ORT = { offen: 'Ort offen', ok: 'Ort bestätigt', optional: 'optional' };
 /* Zuhause: Start und Ende jeder Route (Adresse nur in der Dropbox, Stammprofil profile.home; pro Reise abweichend T.home) */
 function homeOf(doc, T) { const H = (T && T.home) || doc.profile.home; return H && H.lat != null ? H : null; }
+/* Länder der Route (für die Flaggen auf der Startseite). Station.cc (z. B. "SE") hat Vorrang, sonst grobe Zuordnung über Koordinaten. */
+function ccOf(lat, lon) {
+  if (lat == null || lon == null) return null;
+  if (lon >= 20.9 && lat > 57.9 && lat < 59.8 && lon < 28.3) return 'EE';
+  if (lon >= 20.9 && lat >= 56.15 && lat <= 57.9 && lon < 28.3) return 'LV';
+  if ((lon >= 21 && lat > 54.35 && lat < 56.15) || (lon > 23.5 && lat > 53.9 && lat < 56.15)) return 'LT';
+  if (lat > 59 && lon < 11.8) return 'NO';
+  if (lon > 20.5 && lat >= 59.8) return 'FI';
+  if ((lat > 54.5 && lat <= 56.2 && lon < 12.7) || (lat > 56.2 && lat < 57.8 && lon < 11)) return 'DK';
+  if (lat > 55.3 && lon < 24.2) return 'SE';
+  if (lat >= 49 && lat <= 54.9 && lon >= 14.15 && lon < 24.2) return 'PL';
+  if (lat >= 47 && lat <= 55.1 && lon >= 5.8 && lon < 15.1) return 'DE';
+  return null;
+}
+const flagOf = cc => cc && /^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map(c => 0x1F1E6 + c.charCodeAt(0) - 65)) : '';
+function tripCountries(doc, T) {
+  const out = []; const add = cc => { if (cc && !out.includes(cc)) out.push(cc); };
+  const H = homeOf(doc, T); if (H) add(H.cc || ccOf(H.lat, H.lon));
+  (T.stations || []).forEach(S => add(S.cc || ccOf(S.lat, S.lon)));
+  return out;
+}
+
 
 /* Routen-Änderungen, die Claude in einer Alternative hinterlegt (op.ops) */
 function applyRouteOp(T, r) {
@@ -332,7 +354,7 @@ function vHome() {
     const ti = tourInfo(view, T); const tot = Math.max(1, T.stations.length);
     const waiting = T.inbox.filter(x => x.status !== 'bewertet').length, open = T.reviews.filter(r => !r.done).length;
     const path = T.stations.length ? T.stations.filter((s, i) => i === 0 || i === T.stations.length - 1 || s.nights >= 3).map(s => s.name).join(' → ') : 'Noch keine Stationen';
-    return `<div style="position:relative"><a class="card tripcard" href="#/r/${id}/route"><div class="ph">${open ? `<span class="pill p-bad" style="top:10px;right:10px;font-size:12px">${open} neue Bewertung${open > 1 ? 'en' : ''}</span>` : ''}${waiting ? `<span class="pill" style="left:10px;bottom:10px;background:rgba(255,255,255,.92);color:var(--warn);font-size:12px">${waiting} Eintr${waiting > 1 ? 'äge warten' : 'ag wartet'} auf Claude</span>` : ''}</div>
+    return `<div style="position:relative"><a class="card tripcard" href="#/r/${id}/route"><div class="ph">${(() => { const f = tripCountries(view, T); return f.length ? `<div class="flags" aria-label="Länder: ${esc(f.join(', '))}">${f.map(cc => `<span>${flagOf(cc)}</span>`).join('')}</div>` : ''; })()}${open ? `<span class="pill p-bad" style="top:10px;right:10px;font-size:12px">${open} neue Bewertung${open > 1 ? 'en' : ''}</span>` : ''}${waiting ? `<span class="pill" style="left:10px;bottom:10px;background:rgba(255,255,255,.92);color:var(--warn);font-size:12px">${waiting} Eintr${waiting > 1 ? 'äge warten' : 'ag wartet'} auf Claude</span>` : ''}</div>
       <div class="pad stack" style="gap:6px"><div class="between"><span style="font-size:19px;font-weight:700">${esc(T.name)}</span><span class="small muted">${esc(T.period || '')}</span></div>
       <div class="small muted">${esc(path)}</div>
       <div class="progress"><span style="width:${ti.count.fest / tot * 100}%;background:var(--accent)"></span><span style="width:${ti.count.fav / tot * 100}%;background:#8FB3CC"></span></div>

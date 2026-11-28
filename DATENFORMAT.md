@@ -31,7 +31,7 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
       }],
       "stations": [{
         "id": "s-…", "name", "nights": 3, "ort": "offen|ok|optional", "status": "offen|fav|fest" (Campingplatz), "chosen": "c-…|null",
-        "lat"?, "lon"?, "note"?, "tags": ["Zwischenstopp", "+Info (blau)", "!Hinweis (gelb)"],
+        "lat"?, "lon"?, "cc"? (Ländercode, z. B. "SE" – sonst aus Koordinaten), "note"?, "tags": ["Zwischenstopp", "+Info (blau)", "!Hinweis (gelb)"],
         "legIn": { "km", "h", "toll"?, "warn": true|false, "note"? },   // Etappe von der vorigen Station hierher
         "candidates": [{
           "id": "c-…", "name", "place", "lat", "lon", "price" (EUR/Nacht),

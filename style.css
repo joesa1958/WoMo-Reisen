@@ -135,3 +135,5 @@ input[type=text], input[type=date], input:not([type]), textarea, select { border
 .stop .between .row .pill + .pill { margin-left: 0; }
 .secondary.off { color: #A8A8A8; background: #F4F4F4; border-color: #E6E6E6; pointer-events: none; }
 .satmap { height: 260px; border-radius: 12px; overflow: hidden; background: #DDE5EA; }
+.tripcard .flags { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 14px; }
+.tripcard .flags span { font-size: 44px; line-height: 1; filter: drop-shadow(0 2px 4px rgba(0,0,0,.25)); }
