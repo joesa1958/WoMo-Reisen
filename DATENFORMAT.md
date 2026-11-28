@@ -16,7 +16,7 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
       "name": "Baltikum", "period": "Juni/Juli 2027", "start": "2027-06-07",   // start optional; Daten ergeben sich aus den Nächten
       "notes": "Freitext",
       "weights": { "wasser": 9 },                          // Abweichungen nur für diese Reise
-      "inbox": [{ "id", "who": "J|A", "text", "file"?, "ts", "status": "neu|bewertet", "review"?: "r-…" }],
+      "inbox": [{ "id", "who": "J|A", "text", "file"?, "ts", "status": "neu|bewertet", "review"?: "r-…", "re"?: "r-…" (Gegenvorschlag zu dieser Bewertung) }],
       "reviews": [{
         "id": "r-…", "title", "who": "J|A" (Vorschlag von), "ts",
         "verdict": "lohnt|knapp|nein", "fit": 8.0, "rules": "Regeln ✓",
@@ -51,6 +51,6 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
 
 1. Datei frisch lesen. Nur Einträge mit `status: "neu"` bearbeiten.
 2. Je Eintrag (oder sinnvoll zusammengefasst) prüfen: Fakten, harte Regeln aus dem Stammprofil, Note, **lohnt der Einbau?**, Auswirkungen (Strecke, Nächte, Termine, Kosten, Tour-Note vorher/nachher), Alternativen A–D mit `ops`, Empfehlung.
-3. Review anlegen, Eintrag auf `bewertet` setzen und `review` verknüpfen. Kandidaten/Kommentare ergänzen, Rückfragen (`comments` mit `who: "C"`) beantworten.
+3. Gegenvorschläge (`re` gesetzt) in der genannten Bewertung als neue Alternative(n) E, F … mit `ops` ergänzen oder eine neue Bewertung anlegen. Sonst: Review anlegen, Eintrag auf `bewertet` setzen und `review` verknüpfen. Kandidaten/Kommentare ergänzen, Rückfragen (`comments` mit `who: "C"`) beantworten.
 4. **Nichts an der Route selbst ändern** – Änderungen nur als Alternativen; entschieden wird in der App. Als `fest` markierte Stationen nie anfassen.
 5. Vor dem Schreiben Bescheid geben, was eingetragen wird.
