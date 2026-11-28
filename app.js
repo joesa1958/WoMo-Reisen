@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'womo.';
-const APP_VERSION = 16;
+const APP_VERSION = 17;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für Claude an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -461,7 +461,7 @@ function vRoute(id) {
   </main>${tabs(id, 'route')}</div>`;
 }
 function bar2(label, w, s) { const neg = w < 0; return `<div class="bar2"><span class="muted">${esc(label)} <span style="color:var(--faint)">×${w}</span></span><span class="tr"><span class="${neg ? 'neg' : ''}" style="width:${(s || 0) * 10}%"></span></span><b style="text-align:right">${s ?? '–'}</b></div>`; }
-let showAll = {};
+let showAll = {}, satOpen = {};
 function vStation(id, sid) {
   const T = view.trips[id], S = findSt(T, sid); if (!S) return vRoute(id);
   const ti = tourInfo(view, T), d = ti.dates[sid], W = weightsOf(view, T);
@@ -480,6 +480,7 @@ function vStation(id, sid) {
       ${C.summary ? `<div class="small">${esc(C.summary)}</div>` : ''}
       ${shown.length ? `<div class="bars">${shown.map(k => bar2(critLabel(view, k), W[k], C.scores[k])).join('')}${keys.length > 6 ? `<button class="toplink small" data-act="allCrit" data-c="${C.id}" style="padding:0;min-height:32px">${showAll[C.id] ? 'Weniger anzeigen' : `Alle ${keys.length} Kriterien anzeigen`}</button>` : ''}</div>` : ''}
       ${(C.links || []).length ? `<div class="small">${C.links.map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title)}</a>`).join(' · ')}</div>` : ''}
+      ${C.lat && C.lon ? `<button class="secondary" data-act="satMap" data-c="${C.id}" style="min-height:40px">${satOpen[C.id] ? 'Satellitenkarte schließen' : '🛰 Satellitenkarte'}</button>${satOpen[C.id] ? `<div class="satmap" id="sat-${C.id}" data-lat="${C.lat}" data-lon="${C.lon}"></div><div class="between tiny"><span class="muted">Luftbild © Esri, Maxar</span><a href="https://maps.apple.com/?ll=${C.lat},${C.lon}&q=${encodeURIComponent(C.name)}&t=k&z=17" target="_blank" rel="noopener">In Apple Karten öffnen</a></div>` : ''}` : ''}
       <div class="comments">${comments}<form class="row" data-act="comment" data-c="${C.id}"><label class="vh" for="cm-${C.id}">Kommentar</label><input id="cm-${C.id}" placeholder="Frage oder Kommentar …"><button class="secondary" style="min-height:40px">Senden</button></form></div>
       <div class="btn3"><button class="danger" data-act="drop" data-c="${C.id}">Verwerfen</button><button class="fav ${isCh && S.status === 'fav' ? 'on' : ''}" data-act="pick" data-c="${C.id}" data-st="fav">★ Favorit</button><button class="${isCh && S.status === 'fest' ? 'on' : ''}" data-act="pick" data-c="${C.id}" data-st="fest">Fest</button></div>
     </div>`;
@@ -594,6 +595,24 @@ async function drawMap(id) {
   } catch (e) { el.innerHTML = '<div class="empty">Karte konnte nicht geladen werden.</div>'; }
 }
 
+let satObjs = [];
+async function drawSatMaps() {
+  satObjs.forEach(m => { try { m.remove(); } catch (e) {} }); satObjs = [];
+  const els = [...document.querySelectorAll('.satmap')]; if (!els.length) return;
+  try {
+    const L = await loadLeaflet();
+    els.forEach(el => {
+      if (!document.body.contains(el)) return;
+      const p = [+el.dataset.lat, +el.dataset.lon];
+      const m = L.map(el, { zoomControl: true, attributionControl: false }).setView(p, 16);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }).addTo(m);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, opacity: .8 }).addTo(m);
+      L.circleMarker(p, { radius: 8, color: '#fff', weight: 3, fillColor: '#24577A', fillOpacity: 1 }).addTo(m);
+      satObjs.push(m);
+    });
+  } catch (e) { els.forEach(el => { el.innerHTML = '<div class="empty">Karte konnte nicht geladen werden.</div>'; }); }
+}
+
 /* ---------- Rendern ---------- */
 let newTrip = false;
 function render() {
@@ -609,6 +628,7 @@ function render() {
   } else html = vHome();
   if (mapObj) { mapObj.remove(); mapObj = null; }
   app.innerHTML = html; renderStatus();
+  drawSatMaps();
   if (r.id && view.trips[r.id] && (r.v === 'route' || !['eingabe', 'bewertung', 'station', 'verlauf', 'reise'].includes(r.v))) drawMap(r.id);
 }
 
@@ -639,6 +659,7 @@ document.addEventListener('click', async e => {
     case 'mode': routeMode = el.dataset.m; lsSet('routeMode', routeMode); render(); break;
     case 'mapBig': mapBig = !mapBig; render(); break;
     case 'allCrit': showAll[el.dataset.c] = !showAll[el.dataset.c]; render(); break;
+    case 'satMap': satOpen[el.dataset.c] = !satOpen[el.dataset.c]; render(); break;
     case 'pick': { const S = findSt(view.trips[id], r.sub); const st = el.dataset.st; const same = S.chosen === el.dataset.c && S.status === st;
       commit({ t: 'setStation', trip: id, s: r.sub, patch: same ? { status: 'offen' } : { chosen: el.dataset.c, status: st } }); break; }
     case 'ort': { const S = findSt(view.trips[id], r.sub); if (S && (S.ort || 'offen') !== el.dataset.o) commit({ t: 'setStation', trip: id, s: r.sub, patch: { ort: el.dataset.o } }); break; }
