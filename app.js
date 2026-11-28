@@ -1,0 +1,615 @@
+/* WoMo-Reisen – Reiseplanung. Daten nur in der Dropbox (App-Ordner der Wohnmobil-Checkliste), Seite auf GitHub Pages.
+   Im Code stehen keine persönlichen Daten. Datenformat: siehe DATENFORMAT.md */
+'use strict';
+
+const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
+const DATA_PATH = '/womo-reisen.json';
+const FILES_DIR = '/womo-reisen';
+const LS = 'womo.';
+const APP_VERSION = 1;
+
+/* ---------- Hilfen ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const clone = o => JSON.parse(JSON.stringify(o));
+function lsGet(k, d) { try { const v = localStorage.getItem(LS + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+function lsSet(k, v) { try { localStorage.setItem(LS + k, JSON.stringify(v)); } catch (e) {} }
+function lsDel(k) { try { localStorage.removeItem(LS + k); } catch (e) {} }
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600); }
+const PEOPLE = { J: 'Jörg', A: 'Anne', C: 'Claude' };
+const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const fmtTime = ts => new Date(ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+function fmtWhen(ts) {
+  const d = new Date(ts), now = new Date(), y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === now.toDateString()) return 'heute ' + fmtTime(ts);
+  if (d.toDateString() === y.toDateString()) return 'gestern ' + fmtTime(ts);
+  return d.toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' }) + ' ' + fmtTime(ts);
+}
+const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+const dShort = iso => { const d = new Date(iso + 'T12:00:00'); return `${WD[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}.`; };
+const num1 = x => x == null || isNaN(x) ? '–' : (Math.round(x * 10) / 10).toFixed(1).replace('.', ',');
+const eur = x => 'EUR ' + Math.round(x).toLocaleString('de-DE') + ',-';
+const hrs = h => { const m = Math.round(h * 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
+const me = () => lsGet('me', null);
+
+/* ---------- Icons ---------- */
+const sv = p => `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const I = {
+  pen: sv('<path d="M4 20h4l10-10-4-4L4 16zM13 7l4 4"/>'),
+  star: sv('<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>'),
+  route: sv('<path d="M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 17h7.5a3 3 0 0 0 0-6h-7a3 3 0 0 1 0-6H16"/>'),
+  gear: sv('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>'),
+  paste: sv('<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6"/>'),
+  cam: sv('<path d="M4 8h3l2-2.5h6L17 8h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/>'),
+  van: sv('<path d="M3 16V9h11l3 3h4v4M3 16h18M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>'),
+  chev: '<svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true"><path d="M2 2l6 6-6 6" fill="none" stroke="#A3ACA7" stroke-width="2"/></svg>',
+  refresh: sv('<path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/>')
+};
+
+/* ---------- Datenmodell ---------- */
+function emptyDoc() { return { v: 1, profile: { weights: {}, criteria: [], info: [] }, trips: {}, order: [] }; }
+function ensure(doc) {
+  doc = doc || emptyDoc();
+  doc.profile = doc.profile || {}; doc.profile.weights = doc.profile.weights || {}; doc.profile.criteria = doc.profile.criteria || []; doc.profile.info = doc.profile.info || [];
+  doc.trips = doc.trips || {}; doc.order = (doc.order || []).filter(id => doc.trips[id]);
+  Object.keys(doc.trips).forEach(id => {
+    if (!doc.order.includes(id)) doc.order.push(id);
+    const T = doc.trips[id];
+    ['inbox', 'reviews', 'stations', 'history'].forEach(k => { T[k] = T[k] || []; });
+    T.weights = T.weights || {};
+  });
+  return doc;
+}
+const findSt = (T, id) => T.stations.find(s => s.id === id);
+
+/* Routen-Änderungen, die Claude in einer Alternative hinterlegt (op.ops) */
+function applyRouteOp(T, r) {
+  const i = T.stations.findIndex(s => s.id === r.id);
+  switch (r.t) {
+    case 'insert': { if (findSt(T, r.station.id)) return; const at = r.after == null ? 0 : T.stations.findIndex(s => s.id === r.after) + 1; T.stations.splice(at < 0 ? T.stations.length : at, 0, clone(r.station)); return; }
+    case 'remove': if (i >= 0) T.stations.splice(i, 1); return;
+    case 'replace': if (i >= 0) T.stations[i] = clone(r.station); return;
+    case 'patch': if (i >= 0) Object.assign(T.stations[i], clone(r.patch)); return;
+    case 'nights': if (i >= 0) T.stations[i].nights = r.n; return;
+    case 'choose': if (i >= 0) T.stations[i].chosen = r.cand; return;
+    case 'addCand': if (i >= 0) { const S = T.stations[i]; S.candidates = S.candidates || []; if (!S.candidates.some(c => c.id === r.cand.id)) S.candidates.push(clone(r.cand)); } return;
+    case 'weight': T.weights[r.key] = r.val; return;
+  }
+}
+function pushHistory(T, op, title, lines) {
+  T.history.unshift({ id: 'h-' + op.ts, ts: op.ts, who: op.who, title, lines, stations: clone(T.stations), weights: clone(T.weights) });
+  if (T.history.length > 60) T.history.length = 60;
+}
+function applyOp(doc, op) {
+  if (op.t === 'addTrip') { if (!doc.trips[op.id]) { doc.trips[op.id] = { name: op.name, period: op.period || '', start: op.start || '', inbox: [], reviews: [], stations: [], history: [], weights: {} }; doc.order.unshift(op.id); } return; }
+  if (op.t === 'setWeight' && !op.trip) { doc.profile.weights[op.key] = op.val; return; }
+  if (op.t === 'setInfo') { doc.profile.info = op.info; return; }
+  const T = doc.trips[op.trip]; if (!T) return;
+  switch (op.t) {
+    case 'setTrip': Object.assign(T, op.patch); return;
+    case 'delTrip': delete doc.trips[op.trip]; doc.order = doc.order.filter(x => x !== op.trip); return;
+    case 'setWeight': T.weights[op.key] = op.val; return;
+    case 'addInbox': if (!T.inbox.some(x => x.id === op.item.id)) T.inbox.unshift(op.item); return;
+    case 'delInbox': T.inbox = T.inbox.filter(x => x.id !== op.id); return;
+    case 'vote': { const R = T.reviews.find(x => x.id === op.r); if (R && !R.done) { R.votes = R.votes || {}; R.votes[op.who] = op.k; } return; }
+    case 'decide': {
+      const R = T.reviews.find(x => x.id === op.r); if (!R || R.done) return;
+      const O = (R.options || []).find(o => o.k === op.k); if (!O) return;
+      (O.ops || []).forEach(r => applyRouteOp(T, r));
+      R.done = { k: op.k, who: op.who, ts: op.ts };
+      pushHistory(T, op, `${R.title}: ${op.k} übernommen`, [O.title + (O.effect ? ' · ' + O.effect : '')]);
+      return;
+    }
+    case 'setStation': { const S = findSt(T, op.s); if (!S) return; const before = clone(S); Object.assign(S, op.patch);
+      const what = op.patch.status ? `${S.name}: ${({ fest: 'fest', fav: 'Favorit', offen: 'offen' })[op.patch.status]}` : op.patch.nights != null ? `${S.name}: ${op.patch.nights} Nächte (vorher ${before.nights})` : op.patch.chosen ? `${S.name}: Platz gewählt` : `${S.name} geändert`;
+      pushHistory(T, op, what, []); return; }
+    case 'dropCand': { const S = findSt(T, op.s); if (!S) return; const C = (S.candidates || []).find(c => c.id === op.c); if (C) C.dropped = !C.dropped; if (S.chosen === op.c && C && C.dropped) S.chosen = null; return; }
+    case 'comment': { const S = findSt(T, op.s); const C = S && (S.candidates || []).find(c => c.id === op.c); const tgt = C || S; if (!tgt) return; tgt.comments = tgt.comments || []; if (!tgt.comments.some(x => x.id === op.item.id)) tgt.comments.push(op.item); return; }
+    case 'rcomment': { const R = T.reviews.find(x => x.id === op.r); if (!R) return; R.comments = R.comments || []; if (!R.comments.some(x => x.id === op.item.id)) R.comments.push(op.item); return; }
+    case 'restore': { const H = T.history.find(h => h.id === op.h); if (!H) return; T.stations = clone(H.stations); if (H.weights) T.weights = clone(H.weights); pushHistory(T, op, `Zurück auf „${H.title}“`, []); return; }
+  }
+}
+
+/* ---------- Bewertung ---------- */
+function weightsOf(doc, T) { return Object.assign({}, doc.profile.weights, T ? T.weights : {}); }
+function critLabel(doc, k) { const c = doc.profile.criteria.find(x => x.k === k); return c ? c.label : k; }
+function candScore(doc, T, C) {
+  if (!C || !C.scores) return null;
+  if (C.hardFail) return 0;
+  const W = weightsOf(doc, T); let pos = 0, sum = 0, neg = 0;
+  Object.entries(C.scores).forEach(([k, s]) => { const w = W[k]; if (w == null || s == null) return; if (w > 0) { pos += w; sum += w * s; } else if (w < 0) neg += -w * s; });
+  if (!pos) return null;
+  return Math.max(0, Math.min(10, (sum - neg) / pos));
+}
+const chosenOf = S => (S.candidates || []).find(c => c.id === S.chosen) || null;
+function stationScore(doc, T, S) { const C = chosenOf(S); if (C) return candScore(doc, T, C); const best = bestCands(doc, T, S)[0]; return best ? candScore(doc, T, best) : null; }
+function bestCands(doc, T, S) { return (S.candidates || []).filter(c => !c.dropped).map(c => ({ c, s: candScore(doc, T, c) })).sort((a, b) => (b.s ?? -1) - (a.s ?? -1)).map(x => x.c); }
+function tourInfo(doc, T) {
+  let n = 0, ns = 0, km = 0, h = 0, cost = 0, toll = 0, warn = 0; const crit = {};
+  const W = weightsOf(doc, T);
+  let date = T.start || null; const dates = {};
+  T.stations.forEach(S => {
+    const nights = +S.nights || 0; dates[S.id] = date ? { from: date, to: addDays(date, nights) } : null; if (date) date = addDays(date, nights);
+    n += nights;
+    if (S.legIn) { km += +S.legIn.km || 0; h += +S.legIn.h || 0; toll += +S.legIn.toll || 0; if (S.legIn.warn) warn++; }
+    const C = chosenOf(S) || bestCands(doc, T, S)[0];
+    const sc = candScore(doc, T, C);
+    if (sc != null) { ns += nights || 1; S._sc = sc; }
+    if (C && C.price) cost += C.price * nights;
+    if (C && C.scores) Object.entries(C.scores).forEach(([k, s]) => { if ((W[k] || 0) > 0) { crit[k] = crit[k] || [0, 0]; crit[k][0] += s * (nights || 1); crit[k][1] += nights || 1; } });
+  });
+  let note = null;
+  if (ns) note = T.stations.reduce((a, S) => a + (S._sc != null ? S._sc * ((+S.nights) || 1) : 0), 0) / ns;
+  const avg = Object.entries(crit).map(([k, [s, c]]) => ({ k, v: s / c, w: W[k] }));
+  const strong = avg.filter(x => x.v >= 8).sort((a, b) => b.w - a.w).slice(0, 3).map(x => critLabel(doc, x.k));
+  const weak = avg.filter(x => x.v < 6).sort((a, b) => b.w - a.w).slice(0, 2).map(x => critLabel(doc, x.k));
+  const count = { fest: 0, fav: 0, offen: 0 }; T.stations.forEach(S => { count[S.status || 'offen'] = (count[S.status || 'offen'] || 0) + 1; });
+  return { n, km, h, cost, toll, warn, note, strong, weak, dates, count, end: date };
+}
+
+/* ---------- Zustand und Abgleich ---------- */
+const store = { base: ensure(lsGet('base', null)), rev: lsGet('rev', null), pending: lsGet('pending', []), lastSync: lsGet('lastSync', null), status: 'idle', error: '' };
+let view = computeView();
+function computeView() { const d = ensure(clone(store.base)); store.pending.forEach(op => applyOp(d, op)); return d; }
+function persist() { lsSet('base', store.base); lsSet('rev', store.rev); lsSet('pending', store.pending); lsSet('lastSync', store.lastSync); }
+function commit(op) { op.ts = op.ts || Date.now(); op.who = op.who || me(); store.pending.push(op); persist(); view = computeView(); render(); scheduleSync(); }
+
+const auth = { refresh: lsGet('refresh', null), access: null, exp: 0 };
+const connected = () => !!auth.refresh;
+const redirectUri = () => location.origin + location.pathname;
+const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+function b64url(buf) { return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+async function pkce() { const verifier = b64url(crypto.getRandomValues(new Uint8Array(48))); const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))); return { verifier, challenge }; }
+let prepared = null;
+function preparePkce() { prepared = null; pkce().then(x => { prepared = x; if (!connected() || route().v === 'settings') render(); }).catch(err => toast('Anmeldung nicht möglich: ' + err.message)); }
+preparePkce();
+function loginHref(withRedirect) {
+  if (!prepared) return '';
+  const p = new URLSearchParams({ client_id: DROPBOX_APP_KEY, response_type: 'code', code_challenge: prepared.challenge, code_challenge_method: 'S256', token_access_type: 'offline' });
+  if (withRedirect) p.set('redirect_uri', redirectUri());
+  return 'https://www.dropbox.com/oauth2/authorize?' + p;
+}
+function rememberLogin(withRedirect) { if (!prepared) return false; lsSet('verifier', prepared.verifier); lsSet('withRedirect', withRedirect); return true; }
+async function tokenRequest(params) {
+  const r = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', body: new URLSearchParams({ client_id: DROPBOX_APP_KEY, ...params }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error_description || j.error || ('HTTP ' + r.status)); e.code = j.error; throw e; }
+  return j;
+}
+async function finishLogin(code) {
+  const verifier = lsGet('verifier', null); if (!verifier) throw new Error('Anmeldung bitte neu starten.');
+  const params = { grant_type: 'authorization_code', code: code.trim(), code_verifier: verifier };
+  if (lsGet('withRedirect', false)) params.redirect_uri = redirectUri();
+  const j = await tokenRequest(params);
+  auth.refresh = j.refresh_token; auth.access = j.access_token; auth.exp = Date.now() + (j.expires_in - 60) * 1000;
+  lsSet('refresh', auth.refresh); lsDel('verifier'); lsDel('withRedirect');
+}
+function logout() {
+  auth.refresh = null; auth.access = null; lsDel('refresh'); store.status = 'off';
+  ['base', 'rev', 'pending', 'lastSync'].forEach(lsDel);
+  store.base = ensure(emptyDoc()); store.rev = null; store.pending = []; view = computeView(); render();
+}
+async function accessToken() {
+  if (auth.access && Date.now() < auth.exp) return auth.access;
+  try { const j = await tokenRequest({ grant_type: 'refresh_token', refresh_token: auth.refresh }); auth.access = j.access_token; auth.exp = Date.now() + (j.expires_in - 60) * 1000; return auth.access; }
+  catch (e) { if (e.code === 'invalid_grant') { logout(); throw new Error('Dropbox-Anmeldung abgelaufen – bitte neu verbinden.'); } throw e; }
+}
+const dbxArg = o => JSON.stringify(o).replace(/[\u007f-￿]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4));
+async function dbxDownload(path = DATA_PATH) {
+  const r = await fetch('https://content.dropboxapi.com/2/files/download', { method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Dropbox-API-Arg': dbxArg({ path }) } });
+  if (r.status === 409) { const t = await r.text(); if (t.includes('not_found')) return null; throw new Error('Dropbox: ' + t.slice(0, 120)); }
+  if (!r.ok) throw new Error('Dropbox HTTP ' + r.status);
+  const metaHdr = r.headers.get('Dropbox-API-Result'); const data = await r.json();
+  let rev = metaHdr ? JSON.parse(metaHdr).rev : null;
+  if (!rev) { const m = await fetch('https://api.dropboxapi.com/2/files/get_metadata', { method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) }); if (m.ok) rev = (await m.json()).rev; }
+  return { data, rev };
+}
+async function dbxUpload(doc, rev) {
+  const mode = rev ? { '.tag': 'update', update: rev } : { '.tag': 'add' };
+  const r = await fetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST',
+    headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': dbxArg({ path: DATA_PATH, mode, autorename: false, mute: true, strict_conflict: true }) },
+    body: new Blob([JSON.stringify(doc, null, 1)], { type: 'application/octet-stream' }) });
+  if (r.status === 409) return { conflict: true };
+  if (!r.ok) throw new Error('Dropbox HTTP ' + r.status);
+  return { rev: (await r.json()).rev };
+}
+async function dbxPutFile(path, blob) {
+  const r = await fetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': dbxArg({ path, mode: 'add', autorename: true, mute: true }) }, body: blob });
+  if (!r.ok) throw new Error('Hochladen fehlgeschlagen (' + r.status + ')'); return r.json();
+}
+let syncTimer = null, syncing = null, syncAgain = false;
+function scheduleSync() { if (!connected()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => sync(), 900); }
+async function sync(manual) {
+  if (!connected()) { if (manual) toast('Noch nicht mit Dropbox verbunden'); return; }
+  if (syncing) { syncAgain = true; return syncing; }
+  store.status = 'busy'; renderStatus();
+  syncing = (async () => {
+    try {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const sent = store.pending.length;
+        if (!sent) {
+          const remote = await dbxDownload();
+          if (remote) { if (remote.rev !== store.rev) { store.base = ensure(remote.data); store.rev = remote.rev; } }
+          else { const up = await dbxUpload(computeView(), null); if (up.conflict) continue; store.base = computeView(); store.rev = up.rev; }
+          break;
+        }
+        const up = await dbxUpload(computeView(), store.rev);
+        if (up.conflict) { const remote = await dbxDownload(); if (remote) { store.base = ensure(remote.data); store.rev = remote.rev; } else store.rev = null; continue; }
+        store.base = clone(store.base); store.pending.slice(0, sent).forEach(op => applyOp(store.base, op));
+        store.pending = store.pending.slice(sent); store.rev = up.rev;
+        if (!store.pending.length) break;
+      }
+      store.lastSync = Date.now(); store.status = 'ok'; store.error = '';
+    } catch (e) {
+      store.status = navigator.onLine === false ? 'offline' : 'err'; store.error = e.message || String(e);
+      if (manual) toast(store.status === 'offline' ? 'Offline – Änderungen bleiben gespeichert' : store.error);
+    } finally {
+      persist(); view = computeView(); syncing = null;
+      const keep = document.activeElement && document.activeElement.matches('input,textarea');
+      if (!keep) render(); else renderStatus();
+      if (syncAgain) { syncAgain = false; scheduleSync(); }
+    }
+  })();
+  return syncing;
+}
+function statusInfo() {
+  if (!connected()) return { cls: '', text: 'Nicht mit Dropbox verbunden' };
+  if (store.status === 'busy') return { cls: 'busy', text: 'Wird abgeglichen …' };
+  if (store.status === 'offline') return { cls: 'busy', text: 'Offline – Änderungen werden später gespeichert' };
+  if (store.status === 'err') return { cls: 'err', text: 'Abgleich fehlgeschlagen – erneut versuchen' };
+  if (store.pending.length) return { cls: 'busy', text: 'Änderungen noch nicht gespeichert' };
+  return { cls: 'ok', text: 'Dropbox synchron' + (store.lastSync ? ' · ' + fmtTime(store.lastSync) : '') };
+}
+function renderStatus() { document.querySelectorAll('[data-status]').forEach(el => { const s = statusInfo(); el.innerHTML = `<span class="dot ${s.cls}"></span>${esc(s.text)}`; }); }
+
+/* ---------- Navigation ---------- */
+function route() {
+  const p = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+  if (p[0] === 'r' && p[1]) return { v: p[2] || 'route', id: p[1], sub: p[3] || null };
+  if (p[0] === 'profil') return { v: 'profile' };
+  if (p[0] === 'einstellungen') return { v: 'settings' };
+  return { v: 'home' };
+}
+const topHdr = (href, label, title, sub = '', right = '') => `<header class="top"><div class="bar"><a class="back" href="${href}">‹ ${esc(label)}</a>${right}</div><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</header>`;
+function tabs(id, on) {
+  const T = view.trips[id]; const nb = T.reviews.filter(r => !r.done).length;
+  const t = (k, href, ic, label, badge) => `<a class="${on === k ? 'on' : ''}" href="#/r/${id}/${href}"><span class="ic">${ic}${badge ? `<span class="badge">${badge}</span>` : ''}</span>${label}</a>`;
+  return `<nav class="tabs">${t('eingabe', 'eingabe', I.pen, 'Eingabe')}${t('bewertung', 'bewertung', I.star, 'Bewertung', nb)}${t('route', 'route', I.route, 'Route')}</nav>`;
+}
+const av = w => `<span class="av ${w || 'C'}">${w ? w : 'C'}</span>`;
+
+/* ---------- Ansichten ---------- */
+function vLogin() {
+  const code = isStandalone() || (lsGet('verifier', null) && !lsGet('withRedirect', false));
+  return `<div class="screen"><div class="content notabs" style="justify-content:center;align-items:center;text-align:center;gap:16px">
+    <img src="apple-touch-icon.png" alt="" style="width:96px;height:96px;border-radius:22px">
+    <h1>WoMo-Reisen</h1>
+    <p class="sub" style="max-width:320px">Eure Reiseplanung liegt in eurer Dropbox. Ohne Verbindung wird nichts angezeigt.</p>
+    <a class="primary" data-act="login" href="${esc(loginHref(!isStandalone()))}" ${isStandalone() ? 'target="_blank" rel="noopener"' : ''} style="max-width:340px;width:100%">Verbindung zur Dropbox herstellen</a>
+    ${code ? `<form data-act="code" class="field" style="width:100%;max-width:340px"><label for="code">Nach der Anmeldung zeigt Dropbox einen Code. Kopieren und hier einfügen:</label>
+      <input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Code einfügen"><button class="secondary" style="margin-top:6px">Code bestätigen</button></form>` : ''}
+    <p class="sub" style="max-width:320px">Tipp: In Safari über Teilen › Zum Home-Bildschirm ablegen, dann über das Symbol öffnen und dort verbinden.</p>
+  </div></div>`;
+}
+function vWho() {
+  return `<div class="screen"><div class="content notabs" style="justify-content:center;gap:16px">
+    <h1 style="text-align:center">Wer benutzt dieses iPhone?</h1>
+    <p class="sub" style="text-align:center">Damit Vorschläge und Auswahl richtig zugeordnet werden. Lässt sich in den Einstellungen ändern.</p>
+    <div class="who"><button data-act="setMe" data-w="J">Jörg</button><button data-act="setMe" data-w="A">Anne</button></div>
+  </div></div>`;
+}
+function vHome() {
+  const trips = view.order.map(id => ({ id, T: view.trips[id] }));
+  const cards = trips.map(({ id, T }) => {
+    const ti = tourInfo(view, T); const tot = Math.max(1, T.stations.length);
+    const waiting = T.inbox.filter(x => x.status !== 'bewertet').length, open = T.reviews.filter(r => !r.done).length;
+    const path = T.stations.length ? T.stations.filter((s, i) => i === 0 || i === T.stations.length - 1 || s.nights >= 3).map(s => s.name).join(' → ') : 'Noch keine Stationen';
+    return `<a class="card tripcard" href="#/r/${id}/route"><div class="ph">${open ? `<span class="pill p-bad" style="top:10px;right:10px;font-size:12px">${open} neue Bewertung${open > 1 ? 'en' : ''}</span>` : ''}${waiting ? `<span class="pill" style="left:10px;bottom:10px;background:rgba(255,255,255,.92);color:var(--warn);font-size:12px">${waiting} Eintr${waiting > 1 ? 'äge warten' : 'ag wartet'} auf Claude</span>` : ''}</div>
+      <div class="pad stack" style="gap:6px"><div class="between"><span style="font-size:19px;font-weight:700">${esc(T.name)}</span><span class="small muted">${esc(T.period || '')}</span></div>
+      <div class="small muted">${esc(path)}</div>
+      <div class="progress"><span style="width:${ti.count.fest / tot * 100}%;background:var(--accent)"></span><span style="width:${ti.count.fav / tot * 100}%;background:#8FB3CC"></span></div>
+      <div class="row small muted" style="gap:14px"><span><b style="color:var(--accent)">${ti.count.fest}</b> fest</span><span><b style="color:#5B8FA8">${ti.count.fav}</b> Favorit</span><span><b>${ti.count.offen}</b> offen</span>${ti.note != null ? `<span style="margin-left:auto">Note <b style="color:var(--accent)">${num1(ti.note)}</b></span>` : ''}</div></div></a>`;
+  }).join('');
+  return `<div class="screen"><div class="hero"><img src="hero.jpg" alt=""><div class="inner">
+    <div class="bar"><span style="font-size:15px;font-weight:600">${me() ? 'Hallo ' + PEOPLE[me()] : ''}</span><a class="iconbtn" href="#/einstellungen" aria-label="Einstellungen">${I.gear}</a></div><h1>WoMo-Reisen</h1></div></div>
+    <main class="content notabs">
+      <div class="label">In Planung</div>
+      ${cards || '<div class="card empty">Noch keine Reise in Planung.</div>'}
+      ${newTrip ? `<form class="card pad stack" data-act="newTrip"><label class="field">Name der Reise<input name="name" placeholder="z. B. Baltikum" autofocus></label><label class="field">Zeitraum, grob oder genau (optional)<input name="period" placeholder="z. B. Juni/Juli, ca. 6 Wochen"></label><label class="field">Erster Reisetag (optional)<input name="start" type="date"></label><div class="row"><button class="primary" style="flex:1">Anlegen</button><button type="button" class="secondary" data-act="newTripCancel">Abbrechen</button></div></form>`
+        : `<button class="dash" data-act="newTripOpen">+ Neue Reise planen</button>`}
+      <div class="label">Grundlagen</div>
+      <a class="card pad row" href="#/profil" style="text-decoration:none;color:inherit"><span class="iconbtn" style="border:0;background:var(--accent-soft)">${I.van}</span><span style="flex:1"><span class="b" style="display:block">Stammprofil</span><span class="small muted">Wohnmobil · Lina · Fahrstil · Gewichte</span></span>${I.chev}</a>
+      <a class="foot" href="#/einstellungen" data-status></a>
+    </main></div>`;
+}
+function vEingabe(id) {
+  const T = view.trips[id];
+  const list = T.inbox.slice(0, 30).map(x => `<div class="entry">${av(x.who)}<span class="txt">${esc(x.text)}${x.file ? `<br><span class="tiny muted">📎 ${esc(x.file.split('/').pop())}</span>` : ''}<br><span class="tiny muted">${esc(PEOPLE[x.who] || '')} · ${fmtWhen(x.ts)}</span></span>
+    ${x.status === 'bewertet' ? `<span class="pill p-ok">bewertet</span>` : `<span class="pill p-bad">neu</span>`}</div>`).join('');
+  const waiting = T.inbox.filter(x => x.status !== 'bewertet').length;
+  return `<div class="screen">${topHdr('#/', 'Reisen', `${T.name} · Eingabe`, 'Alles rein – Claude sortiert, prüft und bewertet')}
+  <main class="content">
+    <form class="bigform" data-act="inbox"><label class="vh" for="idee">Idee, Vorschlag, Kriterium oder Link</label>
+      <textarea id="idee" name="text" placeholder="Ideen, Orte, Wünsche, Kriterien, Links, KI-Antworten … einfach hier hinein schreiben oder einfügen.">${esc(lsGet('draft-' + id, ''))}</textarea>
+      <div class="tools"><button type="button" class="iconbtn" data-act="paste" aria-label="Aus Zwischenablage einfügen">${I.paste}</button>
+        <label class="iconbtn" aria-label="Foto oder Datei" style="cursor:pointer">${I.cam}<input type="file" class="vh" data-act="file" accept="image/*,application/pdf"></label>
+        <button class="primary round" style="margin-left:auto;min-height:44px">Ablegen</button></div>
+    </form>
+    <div class="card" style="overflow:hidden"><div class="between pad" style="padding-bottom:4px"><span class="label" style="padding:0">Zuletzt abgelegt</span><span class="small muted">${waiting ? `${waiting} warte${waiting > 1 ? 'n' : 't'} auf Claude` : 'alles bewertet'}</span></div>
+      ${list || '<div class="empty">Noch nichts abgelegt.</div>'}</div>
+    <div class="tiny muted" style="text-align:center">Neues gesammelt? Im Chat sagen: „Bitte Eingang von ${esc(T.name)} verarbeiten“.</div>
+  </main>${tabs(id, 'eingabe')}</div>`;
+}
+const verdictPill = v => v === 'lohnt' ? '<span class="pill p-ok">lohnt sich</span>' : v === 'knapp' ? '<span class="pill p-warn">knapp</span>' : v === 'nein' ? '<span class="pill p-bad">lohnt nicht</span>' : v ? `<span class="pill p-grey">${esc(v)}</span>` : '';
+function votesHtml(R) {
+  const v = R.votes || {}; const agree = v.J && v.A && v.J === v.A;
+  return `<div class="row tiny" style="gap:6px"><span class="pill p-anne">Anne: ${esc(v.A || '–')}</span><span class="pill p-joerg">Jörg: ${esc(v.J || '–')}</span>${v.J && v.A ? `<span class="pill ${agree ? 'p-ok' : 'p-warn'}" style="margin-left:auto">${agree ? 'einig' : 'noch uneinig'}</span>` : ''}</div>`;
+}
+function decideBtn(id, R) {
+  const v = R.votes || {}; const mine = v[me()];
+  if (!mine) return `<span class="small muted">Erst eine Alternative antippen</span>`;
+  const agree = v.J && v.A && v.J === v.A;
+  return agree ? `<button class="primary round" data-act="decide" data-r="${R.id}" data-k="${esc(mine)}">${esc(mine)} übernehmen</button>`
+    : `<button class="secondary round" data-act="decide" data-r="${R.id}" data-k="${esc(mine)}" data-force="1">Trotzdem ${esc(mine)} entscheiden</button>`;
+}
+function vBewertung(id) {
+  const T = view.trips[id];
+  const open = T.reviews.filter(r => !r.done), done = T.reviews.filter(r => r.done).slice(0, 10);
+  const card = R => {
+    const opts = (R.options || []).map(o => `<button class="opt ${(R.votes || {})[me()] === o.k ? 'sel' : ''}" data-act="vote" data-r="${R.id}" data-k="${esc(o.k)}"><span class="k">${esc(o.k)}</span><span class="t">${esc(o.title)}${o.rec ? ' <b style="color:var(--accent)">★</b>' : ''}</span></button>`).join('');
+    return `<div class="card pad stack"><div class="between" style="align-items:flex-start"><div><div class="b">${esc(R.title)}</div><div class="tiny muted">${R.who ? esc(PEOPLE[R.who]) + ' · ' : ''}bewertet ${fmtWhen(R.ts)}</div></div>${verdictPill(R.verdict)}</div>
+      ${R.noteBefore != null ? `<div class="small">Tour-Note <b>${num1(R.noteBefore)} → ${num1(R.noteAfter)}</b>${R.cost ? ` · ${esc(R.cost)}` : ''}</div>` : ''}
+      ${R.summary ? `<div class="small muted">${esc(R.summary)}</div>` : ''}
+      ${opts ? `<div class="opts">${opts}</div>${votesHtml(R)}` : ''}
+      <div class="between"><a href="#/r/${id}/bewertung/${R.id}" class="small" style="text-decoration:none">Prüfbericht ›</a>${opts ? decideBtn(id, R) : ''}</div></div>`;
+  };
+  return `<div class="screen">${topHdr('#/', 'Reisen', 'Bewertung', open.length ? `${open.length} offen · jeder wählt, übernommen wird bei Einigkeit` : 'Keine offenen Bewertungen')}
+  <main class="content">${open.map(card).join('') || '<div class="card empty">Nichts zu entscheiden. Neue Ideen in die Eingabe legen und Claude anstoßen.</div>'}
+  ${done.length ? `<div class="label">Erledigt</div><div class="card">${done.map(R => `<a class="entry" href="#/r/${id}/bewertung/${R.id}" style="text-decoration:none;color:inherit"><span class="txt"><b>${esc(R.title)}</b><br><span class="tiny muted">${esc(R.done.k)} übernommen von ${esc(PEOPLE[R.done.who] || '?')} · ${fmtWhen(R.done.ts)}</span></span>${I.chev}</a>`).join('')}</div>` : ''}
+  </main>${tabs(id, 'bewertung')}</div>`;
+}
+function vReview(id, rid) {
+  const T = view.trips[id], R = T.reviews.find(r => r.id === rid);
+  if (!R) return vBewertung(id);
+  const v = R.votes || {};
+  const opts = (R.options || []).map(o => `<button class="optlong ${v[me()] === o.k ? 'sel' : ''}" data-act="vote" data-r="${R.id}" data-k="${esc(o.k)}" ${R.done ? 'disabled' : ''}><span class="av C" style="background:var(--accent-soft);color:var(--accent-dark)">${esc(o.k)}</span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="between small b">${esc(o.title)}${o.rec ? '<span class="pill p-solid">Empfehlung</span>' : ''}</span>${o.effect ? `<span class="tiny">${esc(o.effect)}</span>` : ''}${o.note ? `<span class="tiny muted">${esc(o.note)}</span>` : ''}</span></button>`).join('');
+  const comments = (R.comments || []).map(c => `<div><b>${esc(PEOPLE[c.who] || '?')}:</b> ${esc(c.text)}</div>`).join('');
+  return `<div class="screen">${topHdr(`#/r/${id}/bewertung`, 'Bewertung', R.title, `${R.who ? 'Vorschlag von ' + esc(PEOPLE[R.who]) + ' · ' : ''}geprüft ${fmtWhen(R.ts)}`)}
+  <main class="content">
+    <div class="card pad kpis"><div><div class="tiny muted">Passt es?</div><div class="v">${R.fit != null ? num1(R.fit) : '–'}</div><div class="tiny" style="color:var(--ok)">${esc(R.rules || '')}</div></div>
+      <div><div class="tiny muted">Tour-Note</div><div class="v" style="font-size:18px">${R.noteBefore != null ? num1(R.noteBefore) + ' → ' + num1(R.noteAfter) : '–'}</div><div class="tiny">${verdictPill(R.verdict)}</div></div>
+      <div><div class="tiny muted">Kosten</div><div class="v" style="font-size:16px;color:var(--muted)">${esc(R.cost || '–')}</div></div></div>
+    ${(R.facts || []).length ? `<div class="card pad stack small" style="gap:4px"><b>Fakten &amp; Auswirkungen</b>${R.facts.map(f => `<span>${esc(f)}</span>`).join('')}</div>` : ''}
+    ${opts ? `<div class="label">Alternativen</div>${opts}${votesHtml(R)}` : ''}
+    ${R.recommendation ? `<div class="card pad small"><b>Empfehlung:</b> ${esc(R.recommendation)}</div>` : ''}
+    ${(R.sources || []).length ? `<div class="tiny muted">Quellen: ${R.sources.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join(' · ')}</div>` : ''}
+    <div class="comments">${comments}<form data-act="rcomment" data-r="${R.id}" class="row"><label class="vh" for="rc">Rückfrage</label><input id="rc" placeholder="Rückfrage an Claude …"><button class="secondary" style="min-height:40px">Senden</button></form></div>
+    ${R.done ? `<div class="card pad small">${esc(R.done.k)} übernommen von ${esc(PEOPLE[R.done.who] || '?')} · ${fmtWhen(R.done.ts)}</div>` : opts ? `<div class="row" style="justify-content:flex-end">${decideBtn(id, R)}</div>` : ''}
+  </main>${tabs(id, 'bewertung')}</div>`;
+}
+let routeMode = lsGet('routeMode', 'aus'), mapBig = false;
+function vRoute(id) {
+  const T = view.trips[id], ti = tourInfo(view, T);
+  const chips = [T.start && ti.end ? `${dShort(T.start)} – ${dShort(ti.end)}` : (T.period || ''), ti.n ? `${ti.n} Nächte · ${T.stations.length} Orte` : '', ti.km ? `ca. ${Math.round(ti.km).toLocaleString('de-DE')} km · ${Math.round(ti.h)} h` : '', ti.cost ? `Übernachtung ca. ${eur(ti.cost)}` : '', ti.toll ? `Maut ca. ${eur(ti.toll)}` : ''].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
+  const reason = (ti.strong.length || ti.weak.length || ti.warn) ? `<div class="tiny" style="color:#45443F">${ti.strong.length ? 'Stark: ' + esc(ti.strong.join(', ')) : ''}${ti.strong.length && (ti.weak.length || ti.warn) ? ' · ' : ''}${ti.weak.length || ti.warn ? 'Schwach: ' + esc([...ti.weak, ti.warn ? `${ti.warn} lange Etappe${ti.warn > 1 ? 'n' : ''}` : ''].filter(Boolean).join(', ')) : ''}</div>` : '';
+  const compact = routeMode === 'kompakt';
+  const rows = T.stations.map(S => {
+    const C = chosenOf(S); const d = ti.dates[S.id]; const st = S.status || 'offen';
+    const leg = S.legIn ? `<div class="leg"><div class="rail"><i></i></div><div class="t ${S.legIn.warn ? 'warn' : ''}">${S.legIn.warn ? '⚠ ' : ''}${S.legIn.km ? '~' + S.legIn.km + ' km' : ''}${S.legIn.h ? ' · ' + hrs(S.legIn.h) : ''}${S.legIn.note ? ' · ' + esc(S.legIn.note) : ''}</div></div>` : '';
+    const nCand = (S.candidates || []).filter(c => !c.dropped).length;
+    const place = C ? C.name : nCand ? `${nCand} Kandidat${nCand > 1 ? 'en' : ''}` : 'noch offen';
+    const pill = st === 'fest' ? '<span class="pill p-solid">fest</span>' : st === 'fav' ? '<span class="pill p-soft">Favorit</span>' : '<span class="pill p-grey">offen</span>';
+    const tags = compact ? '' : (S.tags || []).map(t => `<span class="tag ${t.startsWith('!') ? 'warn' : t.startsWith('+') ? 'info' : ''}">${esc(t.replace(/^[!+]/, ''))}</span>`).join('');
+    return (compact ? '' : leg) + `<div class="stop"><div class="rail"><i class="${st === 'fest' ? 'fest' : ''}"></i></div><a class="card" href="#/r/${id}/station/${S.id}">
+      <div class="between"><span class="b">${esc(S.name)}</span><span class="row" style="gap:6px">${S._sc != null ? `<b style="color:var(--accent)">${num1(S._sc)}</b>` : ''}${pill}</span></div>
+      <div class="small muted">${d ? (S.nights > 1 ? `${dShort(d.from)}–${dShort(d.to)}` : dShort(d.from)) + ' · ' : ''}${S.nights} ${S.nights === 1 ? 'Nacht' : 'N.'}${compact ? '' : ' · ' + esc(place)}</div>
+      ${tags ? `<div class="row" style="gap:5px;flex-wrap:wrap">${tags}</div>` : ''}</a></div>`;
+  }).join('');
+  return `<div class="screen">${topHdr('#/', 'Reisen', 'Route', '', `<a class="toplink" href="#/r/${id}/verlauf">Verlauf ↺</a>`).replace('</h1>', `</h1>`)}
+  <main class="content">
+    <div class="between" style="align-items:flex-end"><span class="b">${esc(T.name)}</span>${ti.note != null ? `<span class="small muted">Tour-Note <b style="color:var(--accent);font-size:18px">${num1(ti.note)}</b></span>` : ''}</div>
+    ${reason}
+    <div class="chips">${chips}</div>
+    <div id="map" class="${mapBig ? 'big' : ''}"></div>
+    <div class="between"><div class="seg" style="flex:1"><button class="${compact ? 'on' : ''}" data-act="mode" data-m="kompakt">Kompakt</button><button class="${compact ? '' : 'on'}" data-act="mode" data-m="aus">Ausführlich</button></div><button class="secondary round" data-act="mapBig" style="margin-left:8px">${mapBig ? 'Karte klein' : 'Karte groß'}</button></div>
+    <div class="tiny muted"><b style="color:var(--accent)">${ti.count.fest}</b> fest · <b>${ti.count.fav}</b> Favorit · <b>${ti.count.offen}</b> offen${ti.warn ? ` · ⚠ ${ti.warn} Hinweis${ti.warn > 1 ? 'e' : ''}` : ''}</div>
+    <div class="tl">${rows || '<div class="card empty">Noch keine Stationen. Ideen in die Eingabe legen – Claude baut daraus einen ersten Vorschlag.</div>'}</div>
+    ${T.notes ? `<div class="card pad small" style="white-space:pre-wrap">${esc(T.notes)}</div>` : ''}
+  </main>${tabs(id, 'route')}</div>`;
+}
+function bar2(label, w, s) { const neg = w < 0; return `<div class="bar2"><span class="muted">${esc(label)} <span style="color:var(--faint)">×${w}</span></span><span class="tr"><span class="${neg ? 'neg' : ''}" style="width:${(s || 0) * 10}%"></span></span><b style="text-align:right">${s ?? '–'}</b></div>`; }
+let showAll = {};
+function vStation(id, sid) {
+  const T = view.trips[id], S = findSt(T, sid); if (!S) return vRoute(id);
+  const ti = tourInfo(view, T), d = ti.dates[sid], W = weightsOf(view, T);
+  const cands = bestCands(view, T, S); const dropped = (S.candidates || []).filter(c => c.dropped);
+  const ccard = (C, first) => {
+    const sc = candScore(view, T, C), isCh = S.chosen === C.id;
+    const keys = Object.keys(C.scores || {}).filter(k => W[k] != null && W[k] !== 0).sort((a, b) => Math.abs(W[b]) - Math.abs(W[a]));
+    const shown = showAll[C.id] ? keys : keys.slice(0, 6);
+    const checks = (C.checks || []).map(x => `<span class="pill ${x.startsWith('?') ? 'p-warn' : x.startsWith('✗') ? 'p-bad' : 'p-ok'}">${esc(x)}</span>`).join('');
+    const comments = (C.comments || []).map(c => `<div style="${c.who === 'C' ? 'color:var(--accent-dark)' : ''}"><b>${esc(PEOPLE[c.who] || '?')}:</b> ${esc(c.text)}</div>`).join('');
+    return `<div class="card pad stack cand ${isCh || (first && !S.chosen) ? 'best' : ''}">
+      <div class="between" style="align-items:flex-start"><div><div class="b">${esc(C.name)}</div><div class="small muted">${esc(C.place || '')}${C.price ? ' · ca. EUR ' + C.price + ',- / Nacht' : ''}</div></div>
+        <div style="text-align:center"><div style="font-size:24px;font-weight:800;color:var(--accent);line-height:1">${num1(sc)}</div><div class="tiny muted">Note</div></div></div>
+      ${checks ? `<div class="row" style="gap:6px;flex-wrap:wrap">${checks}</div>` : ''}
+      ${C.summary ? `<div class="small">${esc(C.summary)}</div>` : ''}
+      ${shown.length ? `<div class="bars">${shown.map(k => bar2(critLabel(view, k), W[k], C.scores[k])).join('')}${keys.length > 6 ? `<button class="toplink small" data-act="allCrit" data-c="${C.id}" style="padding:0;min-height:32px">${showAll[C.id] ? 'Weniger anzeigen' : `Alle ${keys.length} Kriterien anzeigen`}</button>` : ''}</div>` : ''}
+      ${(C.links || []).length ? `<div class="small">${C.links.map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title)}</a>`).join(' · ')}</div>` : ''}
+      <div class="comments">${comments}<form class="row" data-act="comment" data-c="${C.id}"><label class="vh" for="cm-${C.id}">Kommentar</label><input id="cm-${C.id}" placeholder="Frage oder Kommentar …"><button class="secondary" style="min-height:40px">Senden</button></form></div>
+      <div class="btn3"><button class="danger" data-act="drop" data-c="${C.id}">Verwerfen</button><button class="fav ${isCh && S.status === 'fav' ? 'on' : ''}" data-act="pick" data-c="${C.id}" data-st="fav">★ Favorit</button><button class="${isCh && S.status === 'fest' ? 'on' : ''}" data-act="pick" data-c="${C.id}" data-st="fest">Fest</button></div>
+    </div>`;
+  };
+  return `<div class="screen">${topHdr(`#/r/${id}/route`, 'Route', S.name, `${d ? (S.nights > 1 ? dShort(d.from) + '–' + dShort(d.to) : dShort(d.from)) + ' · ' : ''}${S.nights} ${S.nights === 1 ? 'Nacht' : 'Nächte'} · ${cands.length} Kandidat${cands.length === 1 ? '' : 'en'}`)}
+  <main class="content">
+    ${S.note ? `<div class="card pad small" style="white-space:pre-wrap">${esc(S.note)}</div>` : ''}
+    ${cands.map((c, i) => ccard(c, i === 0)).join('') || '<div class="card empty">Noch keine Kandidaten.</div>'}
+    <div class="card pad between"><span>Nächte</span><span class="stepper"><button data-act="nights" data-d="-1" aria-label="weniger">−</button><b style="font-size:18px">${S.nights}</b><button data-act="nights" data-d="1" aria-label="mehr">+</button></span></div>
+    ${dropped.length ? `<div class="tiny muted">Verworfen: ${dropped.map(c => `<button class="toplink tiny" data-act="drop" data-c="${c.id}" style="min-height:28px;padding:0 2px">${esc(c.name)} ↺</button>`).join(' ')}</div>` : ''}
+    <div class="tiny muted" style="text-align:center">Änderungen rechnen Daten, km und Tour-Note sofort neu.</div>
+  </main>${tabs(id, 'route')}</div>`;
+}
+function vVerlauf(id) {
+  const T = view.trips[id];
+  const rows = T.history.map((H, i) => `<div class="card pad stack" style="gap:6px"><div class="between"><div><div class="b">${esc(H.title)}</div><div class="tiny muted">${fmtWhen(H.ts)} · ${esc(PEOPLE[H.who] || '?')}</div></div>
+    ${i === 0 ? '<span class="pill p-ok">aktueller Stand</span>' : `<button class="secondary round danger" data-act="restore" data-h="${H.id}">Zurück auf hier</button>`}</div>
+    ${(H.lines || []).length ? `<ul style="margin:0;padding-left:18px;font-size:13px;color:#45443F">${H.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}</div>`).join('');
+  return `<div class="screen">${topHdr(`#/r/${id}/route`, 'Route', 'Verlauf', 'Jede Änderung an der Route ist gespeichert und lässt sich zurücknehmen')}
+  <main class="content">${rows || '<div class="card empty">Noch keine Änderungen.</div>'}
+  <div class="tiny muted" style="text-align:center">„Zurück auf hier“ stellt die Route so wieder her, wie sie nach diesem Schritt war. Der Verlauf selbst bleibt erhalten.</div></main>${tabs(id, 'route')}</div>`;
+}
+let profTab = lsGet('profTab', 'Gewichte');
+function vProfile() {
+  const P = view.profile, W = P.weights;
+  const groups = {}; P.criteria.forEach(c => { (groups[c.group || 'Weitere'] = groups[c.group || 'Weitere'] || []).push(c); });
+  const info = P.info || [];
+  const sections = ['Gewichte', ...info.map(s => s.title)];
+  const segs = sections.map(n => `<button class="${profTab === n ? 'on' : ''}" data-act="profTab" data-t="${esc(n)}">${esc(n)}</button>`).join('');
+  let body = '';
+  if (profTab === 'Gewichte') {
+    body = Object.entries(groups).map(([g, cs]) => `<div class="card pad stack" style="gap:2px"><div class="label" style="padding:0 0 4px">${esc(g)}</div>${cs.map(c => `<label class="slider"><span>${esc(c.label)}${c.hint ? `<br><span class="tiny muted">${esc(c.hint)}</span>` : ''}</span><input type="range" min="${c.min ?? -10}" max="10" step="1" value="${W[c.k] ?? 0}" data-act="weight" data-k="${esc(c.k)}"><b style="text-align:right;color:${(W[c.k] || 0) < 0 ? 'var(--bad)' : 'var(--accent)'}">${W[c.k] ?? 0}</b></label>`).join('')}</div>`).join('')
+      || '<div class="card empty">Noch keine Kriterien hinterlegt. Claude legt sie nach eurem Okay an.</div>';
+  } else {
+    const S = info.find(s => s.title === profTab);
+    body = S ? `<div class="card">${(S.lines || []).map(l => `<div class="para">${esc(l)}</div>`).join('')}</div><div class="tiny muted" style="text-align:center">Änderungen am Profil einfach im Chat mit Claude besprechen.</div>` : '';
+  }
+  return `<div class="screen">${topHdr('#/', 'Reisen', 'Stammprofil', 'Gilt für alle Reisen · pro Reise anpassbar')}
+  <main class="content notabs"><div class="seg" style="grid-template-columns:repeat(${Math.min(5, sections.length)},minmax(0,1fr))">${segs}</div>${body}</main></div>`;
+}
+function vSettings() {
+  const conn = connected(); const pendingCode = lsGet('verifier', null) && !lsGet('withRedirect', false);
+  return `<div class="screen">${topHdr('#/', 'Reisen', 'Einstellungen')}
+  <main class="content notabs">
+    <div class="label">Wer bin ich</div><div class="who"><button class="${me() === 'J' ? 'on' : ''}" data-act="setMe" data-w="J">Jörg</button><button class="${me() === 'A' ? 'on' : ''}" data-act="setMe" data-w="A">Anne</button></div>
+    <div class="label">Dropbox</div>
+    <div class="card"><div class="para">${conn ? '<b>Verbunden.</b> Die Planung liegt in eurer Dropbox unter <b>Apps › Wohnmobil-Checkliste › womo-reisen.json</b>.' : 'Meldet euch auf jedem iPhone einmal mit eurem gemeinsamen Dropbox-Konto an.'}</div>
+      <div class="para row small" data-status></div>
+      ${conn ? `<div class="btnrow"><button class="secondary" data-act="refresh">Jetzt abgleichen</button><button class="secondary danger" data-act="logout">Abmelden</button></div>`
+        : `<div class="btnrow"><a class="primary" data-act="login" href="${esc(loginHref(!isStandalone()))}" ${isStandalone() ? 'target="_blank" rel="noopener"' : ''}>Mit Dropbox anmelden</a></div>
+        ${pendingCode || isStandalone() ? `<form data-act="code" class="field pad"><label for="code">Code von Dropbox:</label><input id="code" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="secondary" style="margin-top:6px">Code bestätigen</button></form>` : ''}`}
+    </div>
+    ${store.error && conn ? `<p class="tiny muted">Letzter Fehler: ${esc(store.error)}</p>` : ''}
+    <div class="label">Sicherung</div>
+    <div class="card"><div class="para">Die ganze Planung als Datei sichern. Dropbox hebt außerdem frühere Versionen der Datei auf.</div><div class="btnrow"><button class="secondary" data-act="export">Exportieren</button></div></div>
+    <div class="tiny muted" style="text-align:center">WoMo-Reisen · Version ${APP_VERSION}</div>
+  </main></div>`;
+}
+
+/* ---------- Karte (Leaflet / OpenStreetMap) ---------- */
+let leafletP = null, mapObj = null;
+function loadLeaflet() {
+  if (leafletP) return leafletP;
+  leafletP = new Promise((res, rej) => {
+    const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'; document.head.appendChild(l);
+    const s = document.createElement('script'); s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'; s.onload = () => res(window.L); s.onerror = rej; document.head.appendChild(s);
+  });
+  return leafletP;
+}
+async function drawMap(id) {
+  const el = $('#map'); if (!el) return;
+  const T = view.trips[id]; const pts = [];
+  T.stations.forEach(S => { const C = chosenOf(S) || bestCands(view, T, S)[0]; const p = C && C.lat ? [C.lat, C.lon] : S.lat ? [S.lat, S.lon] : null; if (p) pts.push({ p, S }); });
+  if (!pts.length) { el.innerHTML = '<div class="empty">Karte erscheint, sobald Stationen Koordinaten haben.</div>'; return; }
+  try {
+    const L = await loadLeaflet(); if (!document.body.contains(el)) return;
+    if (mapObj) { mapObj.remove(); mapObj = null; }
+    mapObj = L.map(el, { zoomControl: false, attributionControl: true });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(mapObj);
+    L.polyline(pts.map(x => x.p), { color: '#24577A', weight: 3 }).addTo(mapObj);
+    pts.forEach(({ p, S }) => L.circleMarker(p, { radius: 6, color: '#24577A', weight: 2, fillColor: S.status === 'fest' ? '#24577A' : '#fff', fillOpacity: 1 }).addTo(mapObj).bindPopup(`<b>${esc(S.name)}</b><br>${S.nights} N.`));
+    T.stations.forEach(S => (S.candidates || []).filter(c => !c.dropped && c.lat && c.id !== S.chosen).forEach(c => L.circleMarker([c.lat, c.lon], { radius: 4, color: '#8FB3CC', weight: 1, fillColor: '#8FB3CC', fillOpacity: .8 }).addTo(mapObj).bindPopup(esc(c.name))));
+    mapObj.fitBounds(pts.map(x => x.p), { padding: [20, 20] });
+  } catch (e) { el.innerHTML = '<div class="empty">Karte konnte nicht geladen werden.</div>'; }
+}
+
+/* ---------- Rendern ---------- */
+let newTrip = false;
+function render() {
+  const r = route(); const app = $('#app');
+  let html;
+  if (!connected()) html = vLogin();
+  else if (!me()) html = vWho();
+  else if (r.v === 'settings') html = vSettings();
+  else if (r.v === 'profile') html = vProfile();
+  else if (r.id && view.trips[r.id]) {
+    html = r.v === 'eingabe' ? vEingabe(r.id) : r.v === 'bewertung' ? (r.sub ? vReview(r.id, r.sub) : vBewertung(r.id)) : r.v === 'station' ? vStation(r.id, r.sub) : r.v === 'verlauf' ? vVerlauf(r.id) : vRoute(r.id);
+  } else html = vHome();
+  if (mapObj) { mapObj.remove(); mapObj = null; }
+  app.innerHTML = html; renderStatus();
+  if (r.id && view.trips[r.id] && (r.v === 'route' || !['eingabe', 'bewertung', 'station', 'verlauf'].includes(r.v))) drawMap(r.id);
+}
+
+/* ---------- Bedienung ---------- */
+document.addEventListener('click', async e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const r = route(), id = r.id, act = el.dataset.act;
+  switch (act) {
+    case 'login': if (!rememberLogin(!isStandalone())) { e.preventDefault(); toast('Einen Moment – bitte nochmal tippen'); } break;
+    case 'logout': logout(); break;
+    case 'refresh': sync(true); checkUpdate(); break;
+    case 'setMe': lsSet('me', el.dataset.w); render(); break;
+    case 'newTripOpen': newTrip = true; render(); break;
+    case 'newTripCancel': newTrip = false; render(); break;
+    case 'paste': try { const t = await navigator.clipboard.readText(); const ta = $('#idee'); ta.value = (ta.value ? ta.value.replace(/\s+$/, '') + '\n\n' : '') + t; lsSet('draft-' + id, ta.value); } catch (err) { toast('Einfügen nicht erlaubt – lange ins Feld tippen und „Einsetzen“ wählen'); } break;
+    case 'vote': if (el.disabled) break; commit({ t: 'vote', trip: id, r: el.dataset.r, k: el.dataset.k, who: me() }); break;
+    case 'decide': {
+      const R = view.trips[id].reviews.find(x => x.id === el.dataset.r); const O = R && (R.options || []).find(o => o.k === el.dataset.k);
+      if (!O) break;
+      if (el.dataset.force && !confirm(`Ohne Einigkeit „${O.title}“ übernehmen?`)) break;
+      commit({ t: 'decide', trip: id, r: R.id, k: O.k }); toast(`${O.k} übernommen – im Verlauf rückgängig zu machen`); break;
+    }
+    case 'mode': routeMode = el.dataset.m; lsSet('routeMode', routeMode); render(); break;
+    case 'mapBig': mapBig = !mapBig; render(); break;
+    case 'allCrit': showAll[el.dataset.c] = !showAll[el.dataset.c]; render(); break;
+    case 'pick': { const S = findSt(view.trips[id], r.sub); const st = el.dataset.st; const same = S.chosen === el.dataset.c && S.status === st;
+      commit({ t: 'setStation', trip: id, s: r.sub, patch: same ? { status: 'offen' } : { chosen: el.dataset.c, status: st } }); break; }
+    case 'drop': commit({ t: 'dropCand', trip: id, s: r.sub, c: el.dataset.c }); break;
+    case 'nights': { const S = findSt(view.trips[id], r.sub); const n = Math.max(1, (+S.nights || 1) + (+el.dataset.d)); commit({ t: 'setStation', trip: id, s: r.sub, patch: { nights: n } }); break; }
+    case 'restore': { const H = view.trips[id].history.find(h => h.id === el.dataset.h); if (H && confirm(`Route auf den Stand „${H.title}“ zurücksetzen?`)) { commit({ t: 'restore', trip: id, h: H.id }); toast('Zurückgesetzt'); } break; }
+    case 'profTab': profTab = el.dataset.t; lsSet('profTab', profTab); render(); break;
+    case 'export': { const b = new Blob([JSON.stringify(view, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'womo-reisen-' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); break; }
+  }
+});
+document.addEventListener('submit', async e => {
+  const f = e.target; const act = f.dataset.act; if (!act) return; e.preventDefault();
+  const r = route(), id = r.id;
+  if (act === 'code') { const code = f.querySelector('input').value; if (!code.trim()) return; try { await finishLogin(code); toast('Mit Dropbox verbunden'); location.hash = '#/'; render(); await sync(true); } catch (err) { toast('Anmeldung fehlgeschlagen: ' + err.message); } }
+  else if (act === 'newTrip') { const name = f.name.value.trim(); if (!name) return; const nid = 't-' + uid(); newTrip = false; commit({ t: 'addTrip', id: nid, name, period: f.period.value.trim(), start: f.start.value || '' }); location.hash = `#/r/${nid}/eingabe`; }
+  else if (act === 'inbox') { const text = f.text.value.trim(); if (!text) return; commit({ t: 'addInbox', trip: id, item: { id: 'in-' + uid(), who: me(), text, ts: Date.now(), status: 'neu' } }); lsDel('draft-' + id); toast('Im Eingang abgelegt'); }
+  else if (act === 'comment') { const inp = f.querySelector('input'); const text = inp.value.trim(); if (!text) return; commit({ t: 'comment', trip: id, s: r.sub, c: f.dataset.c, item: { id: 'cm-' + uid(), who: me(), text, ts: Date.now() } }); }
+  else if (act === 'rcomment') { const inp = f.querySelector('input'); const text = inp.value.trim(); if (!text) return; commit({ t: 'rcomment', trip: id, r: f.dataset.r, item: { id: 'cm-' + uid(), who: me(), text, ts: Date.now() } }); }
+});
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (el.id === 'idee') lsSet('draft-' + route().id, el.value);
+  if (el.dataset.act === 'weight') { const b = el.parentElement.querySelector('b'); if (b) b.textContent = el.value; }
+});
+document.addEventListener('change', async e => {
+  const el = e.target;
+  if (el.dataset.act === 'weight') commit({ t: 'setWeight', key: el.dataset.k, val: +el.value });
+  if (el.dataset.act === 'file' && el.files[0]) {
+    const file = el.files[0], id = route().id;
+    try { toast('Wird hochgeladen …'); const m = await dbxPutFile(`${FILES_DIR}/${id}/${Date.now()}-${file.name.replace(/[^\w.\-]+/g, '_')}`, file);
+      const ta = $('#idee'); const text = (ta && ta.value.trim()) || 'Datei: ' + file.name;
+      commit({ t: 'addInbox', trip: id, item: { id: 'in-' + uid(), who: me(), text, file: m.path_display, ts: Date.now(), status: 'neu' } }); lsDel('draft-' + id); toast('Datei im Eingang abgelegt'); }
+    catch (err) { toast(err.message); }
+  }
+});
+
+async function checkUpdate() {
+  try { const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); const j = await r.json();
+    if (j.v > APP_VERSION && !document.querySelector('input:focus,textarea:focus')) location.replace(location.pathname + '?u=' + j.v + location.hash); } catch (e) {}
+}
+async function boot() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('code')) { history.replaceState(null, '', location.pathname + '#/'); try { await finishLogin(q.get('code')); toast('Mit Dropbox verbunden'); } catch (err) { toast('Anmeldung fehlgeschlagen: ' + err.message); } }
+  else if (q.get('error')) { history.replaceState(null, '', location.pathname + '#/einstellungen'); toast('Anmeldung abgebrochen'); }
+  if (!connected()) store.status = 'off';
+  persist(); view = computeView(); render(); sync(); checkUpdate();
+}
+window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync(); checkUpdate(); } });
+window.addEventListener('online', () => sync());
+setInterval(() => { if (document.visibilityState === 'visible' && !store.pending.length) sync(); }, 60000);
+boot();

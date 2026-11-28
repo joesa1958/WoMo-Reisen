@@ -1,0 +1,56 @@
+# Datenformat `womo-reisen.json` (Dropbox, App-Ordner Wohnmobil-Checkliste)
+
+Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet werden. Wer die Datei direkt bearbeitet (Claude), schreibt nur in eine frisch gelesene Version und ändert nur, was nötig ist.
+
+```jsonc
+{
+  "v": 1,
+  "profile": {
+    "criteria": [{ "k": "sanitaer", "label": "Gute Sanitäranlagen", "group": "Campingplatz", "hint": "optional" }],
+    "weights": { "sanitaer": 9, "laerm": -3 },          // −10…10, negativ = Abzug, 0 = egal
+    "info": [{ "title": "WoMo", "lines": ["…"] }]         // Reiter im Stammprofil (Texte)
+  },
+  "order": ["t-…"],
+  "trips": {
+    "t-…": {
+      "name": "Baltikum", "period": "Juni/Juli 2027", "start": "2027-06-07",   // start optional; Daten ergeben sich aus den Nächten
+      "notes": "Freitext",
+      "weights": { "wasser": 9 },                          // Abweichungen nur für diese Reise
+      "inbox": [{ "id", "who": "J|A", "text", "file"?, "ts", "status": "neu|bewertet", "review"?: "r-…" }],
+      "reviews": [{
+        "id": "r-…", "title", "who": "J|A" (Vorschlag von), "ts",
+        "verdict": "lohnt|knapp|nein", "fit": 8.0, "rules": "Regeln ✓",
+        "noteBefore": 7.9, "noteAfter": 8.1, "cost": "+EUR 60,-",
+        "summary", "facts": ["✓ …", "⚠ …", "→ …"], "recommendation", "sources": [{ "title", "url" }],
+        "options": [{ "k": "A", "title", "effect", "note", "rec": true, "ops": [ /* Routen-Operationen, s. u. */ ] }],
+        "votes": { "J": "A", "A": "A" }, "comments": [{ "id", "who", "text", "ts" }],
+        "done": { "k", "who", "ts" }                      // gesetzt von der App beim Übernehmen
+      }],
+      "stations": [{
+        "id": "s-…", "name", "nights": 3, "status": "offen|fav|fest", "chosen": "c-…|null",
+        "lat"?, "lon"?, "note"?, "tags": ["Zwischenstopp", "+Info (blau)", "!Hinweis (gelb)"],
+        "legIn": { "km", "h", "toll"?, "warn": true|false, "note"? },   // Etappe von der vorigen Station hierher
+        "candidates": [{
+          "id": "c-…", "name", "place", "lat", "lon", "price" (EUR/Nacht),
+          "scores": { "sanitaer": 8, … },                 // 0–10 je Kriterium; bei Abzugs-Kriterien = Stärke des Mangels
+          "hardFail"?: true, "checks": ["✓ Hunde", "? Waschmaschine", "✗ …"],
+          "summary", "links": [{ "title", "url" }], "comments": [{ "id", "who": "J|A|C", "text", "ts" }], "dropped"?: true
+        }]
+      }],
+      "history": [{ "id", "ts", "who", "title", "lines": [], "stations": [/* Stand danach */], "weights": {} }]
+    }
+  }
+}
+```
+
+**Routen-Operationen** in `options[].ops`: `insert {after, station}`, `remove {id}`, `replace {id, station}`, `patch {id, patch}`, `nights {id, n}`, `choose {id, cand}`, `addCand {id, cand}`, `weight {key, val}`.
+
+**Noten:** Kandidat = (Σ w·s für w>0 − Σ |w|·s für w<0) / Σ w>0, begrenzt auf 0–10. Tour-Note = nach Nächten gewichteter Schnitt der gewählten (sonst besten) Kandidaten.
+
+## Arbeitsweise Claude („Bitte Eingang verarbeiten“)
+
+1. Datei frisch lesen. Nur Einträge mit `status: "neu"` bearbeiten.
+2. Je Eintrag (oder sinnvoll zusammengefasst) prüfen: Fakten, harte Regeln aus dem Stammprofil, Note, **lohnt der Einbau?**, Auswirkungen (Strecke, Nächte, Termine, Kosten, Tour-Note vorher/nachher), Alternativen A–D mit `ops`, Empfehlung.
+3. Review anlegen, Eintrag auf `bewertet` setzen und `review` verknüpfen. Kandidaten/Kommentare ergänzen, Rückfragen (`comments` mit `who: "C"`) beantworten.
+4. **Nichts an der Route selbst ändern** – Änderungen nur als Alternativen; entschieden wird in der App. Als `fest` markierte Stationen nie anfassen.
+5. Vor dem Schreiben Bescheid geben, was eingetragen wird.
