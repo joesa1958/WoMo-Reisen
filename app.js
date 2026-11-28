@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'womo.';
-const APP_VERSION = 4;
+const APP_VERSION = 5;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -406,7 +406,7 @@ function vRoute(id) {
       <div class="small muted">${d ? (S.nights > 1 ? `${dShort(d.from)}–${dShort(d.to)}` : dShort(d.from)) + ' · ' : ''}${S.nights} ${S.nights === 1 ? 'Nacht' : 'N.'}${compact ? '' : ' · ' + esc(place)}</div>
       ${tags ? `<div class="row" style="gap:5px;flex-wrap:wrap">${tags}</div>` : ''}</a></div>`;
   }).join('');
-  return `<div class="screen">${topHdr('#/', 'Reisen', 'Route', '', `<a class="toplink" href="#/r/${id}/verlauf">Verlauf ↺</a>`).replace('</h1>', `</h1>`)}
+  return `<div class="screen">${topHdr('#/', 'Reisen', 'Route', '', `<span class="row" style="gap:4px"><a class="toplink" href="#/r/${id}/reise">Bearbeiten</a><a class="toplink" href="#/r/${id}/verlauf">Verlauf ↺</a></span>`).replace('</h1>', `</h1>`)}
   <main class="content">
     <div class="between" style="align-items:flex-end"><span class="b">${esc(T.name)}</span>${ti.note != null ? `<span class="small muted">Tour-Note <b style="color:var(--accent);font-size:18px">${num1(ti.note)}</b></span>` : ''}</div>
     ${reason}
@@ -458,6 +458,22 @@ function vVerlauf(id) {
   return `<div class="screen">${topHdr(`#/r/${id}/route`, 'Route', 'Verlauf', 'Jede Änderung an der Route ist gespeichert und lässt sich zurücknehmen')}
   <main class="content">${rows || '<div class="card empty">Noch keine Änderungen.</div>'}
   <div class="tiny muted" style="text-align:center">„Zurück auf hier“ stellt die Route so wieder her, wie sie nach diesem Schritt war. Der Verlauf selbst bleibt erhalten.</div></main>${tabs(id, 'route')}</div>`;
+}
+function vTripEdit(id) {
+  const T = view.trips[id];
+  return `<div class="screen">${topHdr(`#/r/${id}/route`, 'Route', 'Reise bearbeiten', esc(T.name))}
+  <main class="content notabs">
+    <form class="card pad stack" data-act="tripEdit">
+      <label class="field">Name der Reise<input name="name" value="${esc(T.name)}"></label>
+      <label class="field">Zeitraum, grob oder genau<input name="period" value="${esc(T.period || '')}" placeholder="z. B. Juni/Juli, ca. 6 Wochen"></label>
+      <label class="field">Erster Reisetag (optional – daraus ergeben sich die Daten der Stationen)<input name="start" type="date" value="${esc(T.start || '')}"></label>
+      <label class="field">Notizen<textarea name="notes" rows="5">${esc(T.notes || '')}</textarea></label>
+      <button class="primary">Speichern</button>
+    </form>
+    <div class="label">Reise löschen</div>
+    <div class="card"><div class="para small">Löscht die ganze Reise mit Route, Eingang, Bewertungen und Verlauf. Das Stammprofil bleibt. Notfalls lässt sich der alte Stand über den Versionsverlauf der Datei in der Dropbox zurückholen.</div>
+      <div class="btnrow"><button class="secondary danger" data-act="delTrip">Reise „${esc(T.name)}“ löschen</button></div></div>
+  </main></div>`;
 }
 let profTab = lsGet('profTab', 'Gewichte');
 function vProfile() {
@@ -533,11 +549,11 @@ function render() {
   else if (r.v === 'settings') html = vSettings();
   else if (r.v === 'profile') html = vProfile();
   else if (r.id && view.trips[r.id]) {
-    html = r.v === 'eingabe' ? vEingabe(r.id) : r.v === 'bewertung' ? (r.sub ? vReview(r.id, r.sub) : vBewertung(r.id)) : r.v === 'station' ? vStation(r.id, r.sub) : r.v === 'verlauf' ? vVerlauf(r.id) : vRoute(r.id);
+    html = r.v === 'eingabe' ? vEingabe(r.id) : r.v === 'bewertung' ? (r.sub ? vReview(r.id, r.sub) : vBewertung(r.id)) : r.v === 'station' ? vStation(r.id, r.sub) : r.v === 'verlauf' ? vVerlauf(r.id) : r.v === 'reise' ? vTripEdit(r.id) : vRoute(r.id);
   } else html = vHome();
   if (mapObj) { mapObj.remove(); mapObj = null; }
   app.innerHTML = html; renderStatus();
-  if (r.id && view.trips[r.id] && (r.v === 'route' || !['eingabe', 'bewertung', 'station', 'verlauf'].includes(r.v))) drawMap(r.id);
+  if (r.id && view.trips[r.id] && (r.v === 'route' || !['eingabe', 'bewertung', 'station', 'verlauf', 'reise'].includes(r.v))) drawMap(r.id);
 }
 
 /* ---------- Bedienung ---------- */
@@ -556,10 +572,11 @@ document.addEventListener('click', async e => {
     case 'decide': {
       const R = view.trips[id].reviews.find(x => x.id === el.dataset.r); const O = R && (R.options || []).find(o => o.k === el.dataset.k);
       if (!O) break;
-      if (el.dataset.force && !confirm(`Ohne Einigkeit „${O.title}“ übernehmen?`)) break;
+      if (el.dataset.force && !confirm(`„${O.title}“ ohne gemeinsame Entscheidung übernehmen?`)) break;
       commit({ t: 'decide', trip: id, r: R.id, k: O.k }); toast(`${O.k} übernommen – im Verlauf rückgängig zu machen`); break;
     }
     case 'delInbox': { const x = view.trips[id].inbox.find(y => y.id === el.dataset.i); if (x && confirm(`„${x.text.slice(0, 60)}${x.text.length > 60 ? '…' : ''}“ löschen?${x.status === 'bewertet' ? '\n\nDie Bewertung dazu bleibt erhalten.' : ''}`)) { commit({ t: 'delInbox', trip: id, id: x.id }); toast('Gelöscht'); } break; }
+    case 'delTrip': { const T = view.trips[id]; if (confirm(`Reise „${T.name}“ wirklich komplett löschen?`) && confirm('Ganz sicher? Route, Eingang, Bewertungen und Verlauf werden gelöscht.')) { commit({ t: 'delTrip', trip: id }); location.hash = '#/'; toast('Reise gelöscht'); } break; }
     case 'mode': routeMode = el.dataset.m; lsSet('routeMode', routeMode); render(); break;
     case 'mapBig': mapBig = !mapBig; render(); break;
     case 'allCrit': showAll[el.dataset.c] = !showAll[el.dataset.c]; render(); break;
@@ -577,6 +594,7 @@ document.addEventListener('submit', async e => {
   const r = route(), id = r.id;
   if (act === 'code') { const code = f.querySelector('input').value; if (!code.trim()) return; try { await finishLogin(code); toast('Mit Dropbox verbunden'); location.hash = '#/'; render(); await sync(true); } catch (err) { toast('Anmeldung fehlgeschlagen: ' + err.message); } }
   else if (act === 'newTrip') { const name = f.name.value.trim(); if (!name) return; const nid = 't-' + uid(); newTrip = false; commit({ t: 'addTrip', id: nid, name, period: f.period.value.trim(), start: f.start.value || '' }); location.hash = `#/r/${nid}/eingabe`; }
+  else if (act === 'tripEdit') { const name = f.name.value.trim(); if (!name) return toast('Bitte einen Namen eingeben'); commit({ t: 'setTrip', trip: id, patch: { name, period: f.period.value.trim(), start: f.start.value || '', notes: f.notes.value.replace(/\s+$/, '') } }); toast('Gespeichert'); location.hash = `#/r/${id}/route`; }
   else if (act === 'inbox') { const text = f.text.value.trim(); if (!text) return; const last = view.trips[id].inbox[0]; if (last && last.text === text && Date.now() - last.ts < 10000) return; f.text.value = ''; commit({ t: 'addInbox', trip: id, item: { id: 'in-' + uid(), who: me(), text, ts: Date.now(), status: 'neu' } }); lsDel('draft-' + id); toast('Im Eingang abgelegt'); }
   else if (act === 'comment') { const inp = f.querySelector('input'); const text = inp.value.trim(); if (!text) return; commit({ t: 'comment', trip: id, s: r.sub, c: f.dataset.c, item: { id: 'cm-' + uid(), who: me(), text, ts: Date.now() } }); }
   else if (act === 'rcomment') { const inp = f.querySelector('input'); const text = inp.value.trim(); if (!text) return; commit({ t: 'rcomment', trip: id, r: f.dataset.r, item: { id: 'cm-' + uid(), who: me(), text, ts: Date.now() } }); }
