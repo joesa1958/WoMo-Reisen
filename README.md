@@ -3,7 +3,7 @@
 Reiseplanung fürs Wohnmobil – fürs iPhone gemacht, auf Basis der Reise-App [Urlaubspackliste](https://github.com/joesa1958/Urlaubspackliste).
 
 - **Eingabe:** ein großes freies Feld für Ideen, Orte, Wünsche, Kriterien, Links und KI-Antworten (auch Fotos/PDFs)
-- **Bewertung:** Claude prüft die Einträge auf Anstoß im Chat und legt pro Vorschlag einen Prüfbericht mit Folgen für die Route, Alternativen A–D und Empfehlung an. Jörg und Anne wählen jeweils; übernommen wird bei Einigkeit (oder bewusst „trotzdem“).
+- **Bewertung:** Claude prüft die Einträge auf Anstoß im Chat und legt pro Vorschlag einen Prüfbericht mit Folgen für die Route, Alternativen A–D und Empfehlung an. Jörg oder Anne entscheiden direkt – oder markieren eine Alternative als sichtbaren Vorschlag für den anderen. Nur wenn der andere etwas anderes vorgeschlagen hat, fragt die App vor dem Entscheiden nach.
 - **Route:** Zeitleiste mit Stationen, Nächten, Daten, Etappen (km, Fahrzeit, Hinweise), Kandidaten mit Noten, Tour-Note mit Begründung, Karte (OpenStreetMap). Kompakt/ausführlich.
 - **Verlauf:** jede Änderung an der Route wird gespeichert und lässt sich zurücknehmen.
 - **Stammprofil:** Kriterien mit Gewichten 1–10 (Abzüge negativ) und Grundangaben; gilt für alle Reisen, pro Reise anpassbar.
