@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'womo.';
-const APP_VERSION = 11;
+const APP_VERSION = 12;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -64,6 +64,8 @@ function ensure(doc) {
   return doc;
 }
 const findSt = (T, id) => T.stations.find(s => s.id === id);
+/* Zuhause: Start und Ende jeder Route (Adresse nur in der Dropbox, Stammprofil profile.home; pro Reise abweichend T.home) */
+function homeOf(doc, T) { const H = (T && T.home) || doc.profile.home; return H && H.lat != null ? H : null; }
 
 /* Routen-Änderungen, die Claude in einer Alternative hinterlegt (op.ops) */
 function applyRouteOp(T, r) {
@@ -77,10 +79,11 @@ function applyRouteOp(T, r) {
     case 'choose': if (i >= 0) T.stations[i].chosen = r.cand; return;
     case 'addCand': if (i >= 0) { const S = T.stations[i]; S.candidates = S.candidates || []; if (!S.candidates.some(c => c.id === r.cand.id)) S.candidates.push(clone(r.cand)); } return;
     case 'weight': T.weights[r.key] = r.val; return;
+    case 'homeLeg': T.homeLeg = r.leg ? clone(r.leg) : null; return;
   }
 }
 function pushHistory(T, op, title, lines) {
-  T.history.unshift({ id: 'h-' + op.ts, ts: op.ts, who: op.who, title, lines, stations: clone(T.stations), weights: clone(T.weights) });
+  T.history.unshift({ id: 'h-' + op.ts, ts: op.ts, who: op.who, title, lines, stations: clone(T.stations), weights: clone(T.weights), homeLeg: T.homeLeg ? clone(T.homeLeg) : null });
   if (T.history.length > 60) T.history.length = 60;
 }
 function applyOp(doc, op) {
@@ -109,7 +112,7 @@ function applyOp(doc, op) {
     case 'dropCand': { const S = findSt(T, op.s); if (!S) return; const C = (S.candidates || []).find(c => c.id === op.c); if (C) C.dropped = !C.dropped; if (S.chosen === op.c && C && C.dropped) S.chosen = null; return; }
     case 'comment': { const S = findSt(T, op.s); const C = S && (S.candidates || []).find(c => c.id === op.c); const tgt = C || S; if (!tgt) return; tgt.comments = tgt.comments || []; if (!tgt.comments.some(x => x.id === op.item.id)) tgt.comments.push(op.item); return; }
     case 'rcomment': { const R = T.reviews.find(x => x.id === op.r); if (!R) return; R.comments = R.comments || []; if (!R.comments.some(x => x.id === op.item.id)) R.comments.push(op.item); return; }
-    case 'restore': { const H = T.history.find(h => h.id === op.h); if (!H) return; T.stations = clone(H.stations); if (H.weights) T.weights = clone(H.weights); pushHistory(T, op, `Zurück auf „${H.title}“`, []); return; }
+    case 'restore': { const H = T.history.find(h => h.id === op.h); if (!H) return; T.stations = clone(H.stations); if (H.weights) T.weights = clone(H.weights); if ('homeLeg' in H) T.homeLeg = H.homeLeg ? clone(H.homeLeg) : null; pushHistory(T, op, `Zurück auf „${H.title}“`, []); return; }
   }
 }
 
@@ -141,6 +144,7 @@ function tourInfo(doc, T) {
     if (C && C.price) cost += C.price * nights;
     if (C && C.scores) Object.entries(C.scores).forEach(([k, s]) => { if ((W[k] || 0) > 0) { crit[k] = crit[k] || [0, 0]; crit[k][0] += s * (nights || 1); crit[k][1] += nights || 1; } });
   });
+  if (T.stations.length && T.homeLeg) { km += +T.homeLeg.km || 0; h += +T.homeLeg.h || 0; toll += +T.homeLeg.toll || 0; if (T.homeLeg.warn) warn++; }
   let note = null;
   if (ns) note = T.stations.reduce((a, S) => a + (S._sc != null ? S._sc * ((+S.nights) || 1) : 0), 0) / ns;
   const avg = Object.entries(crit).map(([k, [s, c]]) => ({ k, v: s / c, w: W[k] }));
@@ -416,6 +420,10 @@ function vRoute(id) {
       <div class="small muted">${d ? (S.nights > 1 ? `${dShort(d.from)}–${dShort(d.to)}` : dShort(d.from)) + ' · ' : ''}${S.nights} ${S.nights === 1 ? 'Nacht' : 'N.'}${compact ? '' : ' · ' + esc(place)}</div>
       ${tags ? `<div class="row" style="gap:5px;flex-wrap:wrap">${tags}</div>` : ''}</a></div>`;
   }).join('');
+  const H = homeOf(view, T);
+  const legHtml = L => L ? `<div class="leg"><div class="rail"><i></i></div><div class="t ${L.warn ? 'warn' : ''}">${L.warn ? '⚠ ' : ''}${L.km ? '~' + L.km + ' km' : ''}${L.h ? ' · ' + hrs(L.h) : ''}${L.note ? ' · ' + esc(L.note) : ''}</div></div>` : '';
+  const homeRow = (lbl, d) => `<div class="stop"><div class="rail"><i class="fest"></i></div><div class="card"><div class="between"><span class="b">${lbl}: ${esc(H.name || 'Zuhause')}</span>${I.van ? `<span class="muted" style="display:inline-flex;width:18px;height:18px">${I.van}</span>` : ''}</div><div class="small muted">${d ? dShort(d) + ' · ' : ''}${esc(H.address || '')}</div></div></div>`;
+  const allRows = H && T.stations.length ? homeRow('Start', T.start) + rows + (compact ? '' : legHtml(T.homeLeg)) + homeRow('Ende', T.start ? ti.end : null) : rows;
   return `<div class="screen">${topHdr('#/', 'Reisen', 'Route', '', `<a class="toplink" href="#/r/${id}/verlauf">Verlauf ↺</a>`).replace('</h1>', `</h1>`)}
   <main class="content">
     <div class="between" style="align-items:flex-end"><span class="b">${esc(T.name)}</span>${ti.note != null ? `<span class="small muted">Tour-Note <b style="color:var(--accent);font-size:18px">${num1(ti.note)}</b></span>` : ''}</div>
@@ -424,7 +432,7 @@ function vRoute(id) {
     <div id="map" class="${mapBig ? 'big' : ''}"></div>
     <div class="between"><div class="seg" style="flex:1"><button class="${compact ? 'on' : ''}" data-act="mode" data-m="kompakt">Kompakt</button><button class="${compact ? '' : 'on'}" data-act="mode" data-m="aus">Ausführlich</button></div><button class="secondary round" data-act="mapBig" style="margin-left:8px">${mapBig ? 'Karte klein' : 'Karte groß'}</button></div>
     <div class="tiny muted"><b style="color:var(--accent)">${ti.count.fest}</b> fest · <b>${ti.count.fav}</b> Favorit · <b>${ti.count.offen}</b> offen${ti.warn ? ` · ⚠ ${ti.warn} Hinweis${ti.warn > 1 ? 'e' : ''}` : ''}</div>
-    <div class="tl">${rows || '<div class="card empty">Noch keine Stationen. Ideen in die Eingabe legen – Claude baut daraus einen ersten Vorschlag.</div>'}</div>
+    <div class="tl">${allRows || '<div class="card empty">Noch keine Stationen. Ideen in die Eingabe legen – Claude baut daraus einen ersten Vorschlag.</div>'}</div>
     ${T.notes ? `<div class="card pad small" style="white-space:pre-wrap">${esc(T.notes)}</div>` : ''}
   </main>${tabs(id, 'route')}</div>`;
 }
@@ -542,16 +550,18 @@ async function drawMap(id) {
   const el = $('#map'); if (!el) return;
   const T = view.trips[id]; const pts = [];
   T.stations.forEach(S => { const C = chosenOf(S) || bestCands(view, T, S)[0]; const p = C && C.lat ? [C.lat, C.lon] : S.lat ? [S.lat, S.lon] : null; if (p) pts.push({ p, S }); });
+  const H = homeOf(view, T); const line = pts.map(x => x.p); if (H && pts.length) { line.unshift([H.lat, H.lon]); line.push([H.lat, H.lon]); }
   if (!pts.length) { el.innerHTML = '<div class="empty">Karte erscheint, sobald Stationen Koordinaten haben.</div>'; return; }
   try {
     const L = await loadLeaflet(); if (!document.body.contains(el)) return;
     if (mapObj) { mapObj.remove(); mapObj = null; }
     mapObj = L.map(el, { zoomControl: false, attributionControl: true });
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(mapObj);
-    L.polyline(pts.map(x => x.p), { color: '#24577A', weight: 3 }).addTo(mapObj);
+    L.polyline(line, { color: '#24577A', weight: 3 }).addTo(mapObj);
+    if (H && pts.length) L.circleMarker([H.lat, H.lon], { radius: 7, color: '#8A6700', weight: 2, fillColor: '#FBF1CF', fillOpacity: 1 }).addTo(mapObj).bindPopup(`<b>${esc(H.name || 'Zuhause')}</b><br>Start und Ende`);
     pts.forEach(({ p, S }) => L.circleMarker(p, { radius: 6, color: '#24577A', weight: 2, fillColor: S.status === 'fest' ? '#24577A' : '#fff', fillOpacity: 1 }).addTo(mapObj).bindPopup(`<b>${esc(S.name)}</b><br>${S.nights} N.`));
     T.stations.forEach(S => (S.candidates || []).filter(c => !c.dropped && c.lat && c.id !== S.chosen).forEach(c => L.circleMarker([c.lat, c.lon], { radius: 4, color: '#8FB3CC', weight: 1, fillColor: '#8FB3CC', fillOpacity: .8 }).addTo(mapObj).bindPopup(esc(c.name))));
-    mapObj.fitBounds(pts.map(x => x.p), { padding: [20, 20] });
+    mapObj.fitBounds(line, { padding: [20, 20] });
   } catch (e) { el.innerHTML = '<div class="empty">Karte konnte nicht geladen werden.</div>'; }
 }
 

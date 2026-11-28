@@ -8,7 +8,8 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
   "profile": {
     "criteria": [{ "k": "sanitaer", "label": "Gute Sanitäranlagen", "group": "Campingplatz", "hint": "optional" }],
     "weights": { "sanitaer": 9, "laerm": -3 },          // −10…10, negativ = Abzug, 0 = egal
-    "info": [{ "title": "WoMo", "lines": ["…"] }]         // Reiter im Stammprofil (Texte)
+    "info": [{ "title": "WoMo", "lines": ["…"] }],        // Reiter im Stammprofil (Texte)
+    "home": { "name": "Zuhause", "address", "lat", "lon" } // Start und Ende jeder Route
   },
   "order": ["t-…"],
   "trips": {
@@ -16,6 +17,8 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
       "name": "Baltikum", "period": "Juni/Juli 2027", "start": "2027-06-07",   // start optional; Daten ergeben sich aus den Nächten
       "notes": "Freitext",
       "weights": { "wasser": 9 },                          // Abweichungen nur für diese Reise
+      "home"?: { "name", "address", "lat", "lon" },        // abweichender Start/Ende nur für diese Reise
+      "homeLeg"?: { "km", "h", "toll"?, "warn"?, "note"? }, // Rückfahrt von der letzten Station nach Hause
       "inbox": [{ "id", "who": "J|A", "text", "file"?, "ts", "status": "neu|bewertet", "review"?: "r-…", "re"?: "r-…" (Gegenvorschlag zu dieser Bewertung) }],
       "reviews": [{
         "id": "r-…", "title", "who": "J|A" (Vorschlag von), "ts",
@@ -43,7 +46,9 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
 }
 ```
 
-**Routen-Operationen** in `options[].ops`: `insert {after, station}`, `remove {id}`, `replace {id, station}`, `patch {id, patch}`, `nights {id, n}`, `choose {id, cand}`, `addCand {id, cand}`, `weight {key, val}`.
+**Routen-Operationen** in `options[].ops`: `insert {after, station}`, `remove {id}`, `replace {id, station}`, `patch {id, patch}`, `nights {id, n}`, `choose {id, cand}`, `addCand {id, cand}`, `weight {key, val}`, `homeLeg {leg}` (Rückfahrt setzen).
+
+**Zuhause:** Jede Route beginnt und endet am Zuhause (`trip.home`, sonst `profile.home`). `legIn` der ersten Station ist die Hinfahrt ab Zuhause, `homeLeg` die Rückfahrt. Alternativen mit Routenvorschlag setzen immer auch `homeLeg`.
 
 **Noten:** Kandidat = (Σ w·s für w>0 − Σ |w|·s für w<0) / Σ w>0, begrenzt auf 0–10. Tour-Note = nach Nächten gewichteter Schnitt der gewählten (sonst besten) Kandidaten.
 
