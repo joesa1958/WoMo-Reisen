@@ -6,7 +6,7 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
 {
   "v": 1,
   "profile": {
-    "criteria": [{ "k": "sanitaer", "label": "Gute Sanitäranlagen", "group": "Campingplatz", "hint": "optional" }],
+    "criteria": [{ "k": "sanitaer", "label": "Gute Sanitäranlagen", "group": "Campingplatz", "hint": "optional", "off"?: true (standardmäßig aus) }],
     "weights": { "sanitaer": 9, "laerm": -3 },          // −10…10, negativ = Abzug, 0 = egal
     "info": [{ "title": "WoMo", "lines": ["…"] }],        // Reiter im Stammprofil (Texte)
     "home": { "name": "Zuhause", "address", "lat", "lon" } // Start und Ende jeder Route
@@ -17,6 +17,7 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
       "name": "Baltikum", "period": "Juni/Juli 2027", "start": "2027-06-07",   // start optional; Daten ergeben sich aus den Nächten
       "notes": "Freitext",
       "weights": { "wasser": 9 },                          // Abweichungen nur für diese Reise
+      "crit": { "oepnv": true, "wlan": false },            // Kriterien pro Reise ein-/ausschalten (überschreibt criteria[].off); aus = zählt nicht in die Noten
       "home"?: { "name", "address", "lat", "lon" },        // abweichender Start/Ende nur für diese Reise
       "homeLeg"?: { "km", "h", "toll"?, "warn"?, "note"? }, // Rückfahrt von der letzten Station nach Hause
       "inbox": [{ "id", "who": "J|A", "text", "file"?, "ts", "status": "neu|bewertet", "review"?: "r-…", "re"?: "r-…" (Gegenvorschlag zu dieser Bewertung) }],
@@ -57,6 +58,7 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
 1. Datei frisch lesen. Bearbeiten: Einträge mit `status: "neu"`, unbeantwortete Kommentare (letzter nicht von `C`), **Stationen ohne Campingplatz-Kandidaten** (konkrete Plätze vorschlagen; passt die Route grob nicht zum Zeitraum, vollständigen Routenvorschlag als Bewertung anlegen) und Etappen mit „rechnet … neu“. Die App graut „Claude anstoßen“ aus, wenn nichts davon ansteht.
 2. Je Eintrag (oder sinnvoll zusammengefasst) prüfen: Fakten, harte Regeln aus dem Stammprofil, Note, **lohnt der Einbau?**, Auswirkungen (Strecke, Nächte, Termine, Kosten, Tour-Note vorher/nachher), Alternativen A–D mit `ops`, Empfehlung.
 3. Gegenvorschläge (`re` gesetzt) in der genannten Bewertung als neue Alternative(n) E, F … mit `ops` ergänzen oder eine neue Bewertung anlegen. Sonst: Review anlegen, Eintrag auf `bewertet` setzen und `review` verknüpfen. Kandidaten/Kommentare ergänzen, Rückfragen (`comments` mit `who: "C"`) beantworten.
-4. **Hunde:** Reist der Hund mit, sind Plätze mit bestätigtem Hundeverbot tabu (`hardFail: true`). Unklare oder widersprüchliche Angaben **nicht** ausschließen, sondern als `clarify` („Hundeerlaubnis anfragen“) markieren – der Platz bleibt im Rennen, bis Jörg/Anne ihn in der App als geklärt markieren oder verwerfen. Gleiches gilt für andere offene Muss-Fragen (z. B. Zufahrt).
-5. **Nichts an der Route selbst ändern** – Änderungen nur als Alternativen; entschieden wird in der App. Als `fest` markierte Stationen und Orte mit `ort: "ok"` (bestätigt) nie anfassen oder zum Streichen vorschlagen; `optional` darf als Kürzungsvorschlag genannt werden. Etappen mit Hinweis „rechnet … neu“ (nach Entfernen eines Orts) beim nächsten Lauf als Bewertung mit korrigierten `legIn`/`homeLeg` vorschlagen.
-6. Vor dem Schreiben Bescheid geben, was eingetragen wird.
+4. **Kriterien pro Reise:** Nur eingeschaltete Kriterien bewerten (Stammprofil-Standard, überschrieben durch `trip.crit`) und dafür `scores` liefern – z. B. `oepnv` (Bus/Bahn am Platz) nur, wo eingeschaltet. Gewichte = `trip.weights` vor `profile.weights`.
+5. **Hunde:** Reist der Hund mit, sind Plätze mit bestätigtem Hundeverbot tabu (`hardFail: true`). Unklare oder widersprüchliche Angaben **nicht** ausschließen, sondern als `clarify` („Hundeerlaubnis anfragen“) markieren – der Platz bleibt im Rennen, bis Jörg/Anne ihn in der App als geklärt markieren oder verwerfen. Gleiches gilt für andere offene Muss-Fragen (z. B. Zufahrt).
+6. **Nichts an der Route selbst ändern** – Änderungen nur als Alternativen; entschieden wird in der App. Als `fest` markierte Stationen und Orte mit `ort: "ok"` (bestätigt) nie anfassen oder zum Streichen vorschlagen; `optional` darf als Kürzungsvorschlag genannt werden. Etappen mit Hinweis „rechnet … neu“ (nach Entfernen eines Orts) beim nächsten Lauf als Bewertung mit korrigierten `legIn`/`homeLeg` vorschlagen.
+7. Vor dem Schreiben Bescheid geben, was eingetragen wird.

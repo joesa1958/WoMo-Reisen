@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'womo.';
-const APP_VERSION = 21;
+const APP_VERSION = 22;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für Claude an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -68,12 +68,14 @@ function emptyDoc() { return { v: 1, profile: { weights: {}, criteria: [], info:
 function ensure(doc) {
   doc = doc || emptyDoc();
   doc.profile = doc.profile || {}; doc.profile.weights = doc.profile.weights || {}; doc.profile.criteria = doc.profile.criteria || []; doc.profile.info = doc.profile.info || [];
+  // neue Kriterien einmalig ergänzen (standardmäßig aus, pro Reise einschaltbar)
+  const P = doc.profile; if (P.criteria.length && !P.criteria.some(c => c.k === 'oepnv')) { const i = P.criteria.findIndex(c => c.k === 'stadt'); P.criteria.splice(i < 0 ? P.criteria.length : i + 1, 0, { k: 'oepnv', label: 'Bus/Bahn am Platz (Haltestelle in Gehweite)', group: 'Umgebung', off: true }); if (P.weights.oepnv == null) P.weights.oepnv = 8; }
   doc.trips = doc.trips || {}; doc.order = (doc.order || []).filter(id => doc.trips[id]);
   Object.keys(doc.trips).forEach(id => {
     if (!doc.order.includes(id)) doc.order.push(id);
     const T = doc.trips[id];
     ['inbox', 'reviews', 'stations', 'history'].forEach(k => { T[k] = T[k] || []; });
-    T.weights = T.weights || {};
+    T.weights = T.weights || {}; T.crit = T.crit || {};
   });
   return doc;
 }
@@ -126,12 +128,15 @@ function pushHistory(T, op, title, lines) {
 function applyOp(doc, op) {
   if (op.t === 'addTrip') { if (!doc.trips[op.id]) { doc.trips[op.id] = { name: op.name, period: op.period || '', start: op.start || '', inbox: [], reviews: [], stations: [], history: [], weights: {} }; doc.order.unshift(op.id); } return; }
   if (op.t === 'setWeight' && !op.trip) { doc.profile.weights[op.key] = op.val; return; }
+  if (op.t === 'setCritOff') { const c = doc.profile.criteria.find(x => x.k === op.key); if (c) { if (op.off) c.off = true; else delete c.off; } return; }
   if (op.t === 'setInfo') { doc.profile.info = op.info; return; }
   const T = doc.trips[op.trip]; if (!T) return;
   switch (op.t) {
     case 'setTrip': Object.assign(T, op.patch); return;
     case 'delTrip': delete doc.trips[op.trip]; doc.order = doc.order.filter(x => x !== op.trip); return;
     case 'setWeight': T.weights[op.key] = op.val; return;
+    case 'resetWeight': delete T.weights[op.key]; return;
+    case 'setCrit': T.crit = T.crit || {}; if (op.on == null) delete T.crit[op.key]; else T.crit[op.key] = !!op.on; return;
     case 'addInbox': if (!T.inbox.some(x => x.id === op.item.id)) T.inbox.unshift(op.item); return;
     case 'delInbox': T.inbox = T.inbox.filter(x => x.id !== op.id); return;
     case 'vote': { const R = T.reviews.find(x => x.id === op.r); if (R && !R.done) { R.votes = R.votes || {}; R.votes[op.who] = op.k; } return; }
@@ -159,7 +164,9 @@ function applyOp(doc, op) {
 }
 
 /* ---------- Bewertung ---------- */
-function weightsOf(doc, T) { return Object.assign({}, doc.profile.weights, T ? T.weights : {}); }
+/* Kriterien sind pro Reise schaltbar: trip.crit[k] = true|false überschreibt den Standard (criteria[].off = standardmäßig aus) */
+function critOn(doc, T, k) { const o = T && T.crit ? T.crit[k] : undefined; if (o != null) return !!o; const c = doc.profile.criteria.find(x => x.k === k); return !(c && c.off); }
+function weightsOf(doc, T) { const W = Object.assign({}, doc.profile.weights, T ? T.weights : {}); Object.keys(W).forEach(k => { if (!critOn(doc, T, k)) delete W[k]; }); return W; }
 function critLabel(doc, k) { const c = doc.profile.criteria.find(x => x.k === k); return c ? c.label : k; }
 function candScore(doc, T, C) {
   if (!C || !C.scores) return null;
@@ -421,7 +428,7 @@ function vBewertung(id) {
       <div class="between" style="flex-wrap:wrap;gap:8px"><a href="#/r/${id}/bewertung/${R.id}" class="small" style="text-decoration:none">Prüfbericht ›</a>${opts ? decideBtn(id, R) : ''}</div></div>`;
   };
   return `<div class="screen">${topHdr('#/', 'Reisen', 'Bewertung', open.length ? `${open.length} offen · vorschlagen oder direkt entscheiden` : 'Keine offenen Bewertungen')}
-  <main class="content">${open.map(card).join('') || '<div class="card empty">Nichts zu entscheiden. Neue Ideen in die Eingabe legen und Claude anstoßen.</div>'}
+  <main class="content">${critLink(id, 'b')}${open.map(card).join('') || '<div class="card empty">Nichts zu entscheiden. Neue Ideen in die Eingabe legen und Claude anstoßen.</div>'}
   ${done.length ? `<div class="label">Erledigt</div><div class="card">${done.map(R => `<a class="entry" href="#/r/${id}/bewertung/${R.id}" style="text-decoration:none;color:inherit"><span class="txt"><b>${esc(R.title)}</b><br><span class="tiny muted">${esc(R.done.k)} übernommen von ${esc(PEOPLE[R.done.who] || '?')} · ${fmtWhen(R.done.ts)}</span></span>${I.chev}</a>`).join('')}</div>` : ''}
   </main>${tabs(id, 'bewertung')}</div>`;
 }
@@ -536,6 +543,11 @@ function vTripsEdit() {
   <main class="content notabs"><div class="card">${rows || '<div class="empty">Noch keine Reise.</div>'}</div>
   <button class="dash" data-act="newTripOpen" onclick="location.hash='#/'">+ Neue Reise planen</button></main></div>`;
 }
+function critLink(id, from) {
+  const T = view.trips[id], P = view.profile; const nOn = P.criteria.filter(c => critOn(view, T, c.k)).length;
+  const nMod = Object.keys(T.weights || {}).length + Object.keys(T.crit || {}).length;
+  return `<a class="card pad row" href="#/r/${id}/kriterien${from ? '/' + from : ''}" style="text-decoration:none;color:inherit"><span style="flex:1"><span class="b" style="display:block">Kriterien dieser Reise</span><span class="small muted">${nOn} von ${P.criteria.length} an${nMod ? ' · ' + nMod + ' abweichend vom Stammprofil' : ' · wie Stammprofil'}</span></span>${I.chev}</a>`;
+}
 function vTripEdit(id) {
   const T = view.trips[id];
   return `<div class="screen">${topHdr('#/bearbeiten', 'Übersicht', 'Reise bearbeiten', esc(T.name))}
@@ -547,10 +559,25 @@ function vTripEdit(id) {
       <label class="field">Notizen<textarea name="notes" rows="5">${esc(T.notes || '')}</textarea></label>
       <button class="primary">Speichern</button>
     </form>
+    ${critLink(id)}
     <div class="label">Reise löschen</div>
     <div class="card"><div class="para small">Löscht die ganze Reise mit Route, Eingang, Bewertungen und Verlauf. Das Stammprofil bleibt. Notfalls lässt sich der alte Stand über den Versionsverlauf der Datei in der Dropbox zurückholen.</div>
       <div class="btnrow"><button class="secondary danger" data-act="delTrip">Reise „${esc(T.name)}“ löschen</button></div></div>
   </main></div>`;
+}
+const critRow = (c, w, on, swAttr, rgAttr, sub) => `<div class="slider sw ${on ? '' : 'off'}"><input type="checkbox" class="switch" ${on ? 'checked' : ''} ${swAttr} aria-label="${esc(c.label)} an/aus"><span>${esc(c.label)}${sub ? `<br><span class="tiny muted">${sub}</span>` : ''}</span><input type="range" min="${c.min ?? -10}" max="10" step="1" value="${w}" ${rgAttr} ${on ? '' : 'disabled'} aria-label="Gewicht ${esc(c.label)}"><b style="text-align:right;color:${w < 0 ? 'var(--bad)' : 'var(--accent)'}">${w}</b></div>`;
+function vTripCrit(id, from) {
+  const T = view.trips[id], P = view.profile;
+  const groups = {}; P.criteria.forEach(c => { (groups[c.group || 'Weitere'] = groups[c.group || 'Weitere'] || []).push(c); });
+  const nOn = P.criteria.filter(c => critOn(view, T, c.k)).length;
+  const body = Object.entries(groups).map(([g, cs]) => `<div class="card pad stack" style="gap:2px"><div class="label" style="padding:0 0 4px">${esc(g)}</div>${cs.map(c => {
+    const on = critOn(view, T, c.k), own = T.weights[c.k] != null, pw = P.weights[c.k] ?? 0, w = own ? T.weights[c.k] : pw;
+    const sw = T.crit && T.crit[c.k] != null && T.crit[c.k] === !!c.off;
+    const sub = [sw ? (on ? 'nur für diese Reise an' : 'für diese Reise aus') : '', own ? `Stammprofil ${pw} · <button type="button" class="linkbtn" data-act="resetW" data-k="${esc(c.k)}">zurücksetzen</button>` : ''].filter(Boolean).join(' · ');
+    return critRow(c, w, on, `data-act="tripCrit" data-k="${esc(c.k)}"`, `data-act="tweight" data-k="${esc(c.k)}"`, sub);
+  }).join('')}</div>`).join('');
+  return `<div class="screen">${topHdr(from === 'b' ? `#/r/${id}/bewertung` : `#/r/${id}/reise`, from === 'b' ? 'Bewertung' : 'Reise bearbeiten', 'Kriterien', `${esc(T.name)} · ${nOn} von ${P.criteria.length} an`)}
+  <main class="content notabs"><div class="tiny muted" style="padding:0 4px">Nur für diese Reise: Kriterien ein- oder ausschalten und Gewichte anpassen. Ausgeschaltete Kriterien zählen nicht in die Noten. Das Stammprofil bleibt unverändert.</div>${body}</main></div>`;
 }
 let profTab = lsGet('profTab', 'Gewichte');
 function vProfile() {
@@ -561,7 +588,7 @@ function vProfile() {
   const segs = sections.map(n => `<button class="${profTab === n ? 'on' : ''}" data-act="profTab" data-t="${esc(n)}">${esc(n)}</button>`).join('');
   let body = '';
   if (profTab === 'Gewichte') {
-    body = Object.entries(groups).map(([g, cs]) => `<div class="card pad stack" style="gap:2px"><div class="label" style="padding:0 0 4px">${esc(g)}</div>${cs.map(c => `<label class="slider"><span>${esc(c.label)}${c.hint ? `<br><span class="tiny muted">${esc(c.hint)}</span>` : ''}</span><input type="range" min="${c.min ?? -10}" max="10" step="1" value="${W[c.k] ?? 0}" data-act="weight" data-k="${esc(c.k)}"><b style="text-align:right;color:${(W[c.k] || 0) < 0 ? 'var(--bad)' : 'var(--accent)'}">${W[c.k] ?? 0}</b></label>`).join('')}</div>`).join('')
+    body = Object.entries(groups).map(([g, cs]) => `<div class="card pad stack" style="gap:2px"><div class="label" style="padding:0 0 4px">${esc(g)}</div>${cs.map(c => critRow(c, W[c.k] ?? 0, !c.off, `data-act="critOn" data-k="${esc(c.k)}"`, `data-act="weight" data-k="${esc(c.k)}"`, c.off ? 'standardmäßig aus · pro Reise einschaltbar' : c.hint || '')).join('')}</div>`).join('') + '<div class="tiny muted" style="text-align:center">Schalter = standardmäßig bei jeder Reise an. Pro Reise unter „Reise bearbeiten › Kriterien“ änderbar.</div>'
       || '<div class="card empty">Noch keine Kriterien hinterlegt. Claude legt sie nach eurem Okay an.</div>';
   } else {
     const S = info.find(s => s.title === profTab);
@@ -647,12 +674,12 @@ function render() {
   else if (r.v === 'profile') html = vProfile();
   else if (r.v === 'tripsEdit') html = vTripsEdit();
   else if (r.id && view.trips[r.id]) {
-    html = r.v === 'eingabe' ? vEingabe(r.id) : r.v === 'bewertung' ? (r.sub ? vReview(r.id, r.sub) : vBewertung(r.id)) : r.v === 'station' ? vStation(r.id, r.sub) : r.v === 'verlauf' ? vVerlauf(r.id) : r.v === 'reise' ? vTripEdit(r.id) : vRoute(r.id);
+    html = r.v === 'eingabe' ? vEingabe(r.id) : r.v === 'bewertung' ? (r.sub ? vReview(r.id, r.sub) : vBewertung(r.id)) : r.v === 'station' ? vStation(r.id, r.sub) : r.v === 'verlauf' ? vVerlauf(r.id) : r.v === 'reise' ? vTripEdit(r.id) : r.v === 'kriterien' ? vTripCrit(r.id, r.sub) : vRoute(r.id);
   } else html = vHome();
   if (mapObj) { mapObj.remove(); mapObj = null; }
   app.innerHTML = html; renderStatus();
   drawSatMaps();
-  if (r.id && view.trips[r.id] && (r.v === 'route' || !['eingabe', 'bewertung', 'station', 'verlauf', 'reise'].includes(r.v))) drawMap(r.id);
+  if (r.id && view.trips[r.id] && (r.v === 'route' || !['eingabe', 'bewertung', 'station', 'verlauf', 'reise', 'kriterien'].includes(r.v))) drawMap(r.id);
 }
 
 /* ---------- Bedienung ---------- */
@@ -692,6 +719,7 @@ document.addEventListener('click', async e => {
     case 'drop': commit({ t: 'dropCand', trip: id, s: r.sub, c: el.dataset.c }); break;
     case 'nights': { const S = findSt(view.trips[id], r.sub); const n = Math.max(1, (+S.nights || 1) + (+el.dataset.d)); commit({ t: 'setStation', trip: id, s: r.sub, patch: { nights: n } }); break; }
     case 'restore': { const H = view.trips[id].history.find(h => h.id === el.dataset.h); if (H && confirm(`Route auf den Stand „${H.title}“ zurücksetzen?`)) { commit({ t: 'restore', trip: id, h: H.id }); toast('Zurückgesetzt'); } break; }
+    case 'resetW': commit({ t: 'resetWeight', trip: id, key: el.dataset.k }); break;
     case 'profTab': profTab = el.dataset.t; lsSet('profTab', profTab); render(); break;
     case 'export': { const b = new Blob([JSON.stringify(view, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'womo-reisen-' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); break; }
   }
@@ -714,11 +742,14 @@ document.addEventListener('submit', async e => {
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.id === 'idee') lsSet('draft-' + route().id, el.value);
-  if (el.dataset.act === 'weight') { const b = el.parentElement.querySelector('b'); if (b) b.textContent = el.value; }
+  if (el.dataset.act === 'weight' || el.dataset.act === 'tweight') { const b = el.parentElement.querySelector('b'); if (b) b.textContent = el.value; }
 });
 document.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.act === 'weight') commit({ t: 'setWeight', key: el.dataset.k, val: +el.value });
+  if (el.dataset.act === 'tweight') { const id = route().id; const pw = view.profile.weights[el.dataset.k] ?? 0; commit(+el.value === pw ? { t: 'resetWeight', trip: id, key: el.dataset.k } : { t: 'setWeight', trip: id, key: el.dataset.k, val: +el.value }); }
+  if (el.dataset.act === 'critOn') commit({ t: 'setCritOff', key: el.dataset.k, off: !el.checked });
+  if (el.dataset.act === 'tripCrit') { const id = route().id; const c = view.profile.criteria.find(x => x.k === el.dataset.k); const def = !(c && c.off); commit({ t: 'setCrit', trip: id, key: el.dataset.k, on: el.checked === def ? null : el.checked }); }
   if (el.dataset.act === 'file' && el.files.length) { const id = route().id; [...el.files].forEach(f => addAttach(id, f)); el.value = ''; }
 });
 /* Anhänge (Fotos, Bildschirmfotos, PDFs) erst im Eingabefeld zeigen, beim „Ablegen“ hochladen */
