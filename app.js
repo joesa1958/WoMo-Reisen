@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'womo.';
-const APP_VERSION = 19;
+const APP_VERSION = 20;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für Claude an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -381,7 +381,7 @@ function vEingabe(id) {
   <main class="content">
     <form class="bigform" data-act="inbox"><label class="vh" for="idee">Idee, Vorschlag, Kriterium oder Link</label>
       <textarea id="idee" name="text" placeholder="Ideen, Orte, Wünsche, Kriterien, Links, KI-Antworten … einfach hier hinein schreiben oder einfügen.">${esc(lsGet('draft-' + id, ''))}</textarea>
-      <div class="tools"><button type="button" class="iconbtn" data-act="paste" aria-label="Aus Zwischenablage einfügen">${I.paste}</button>
+      <div class="tools"><button type="button" class="iconbtn" data-act="paste" aria-label="Aus Zwischenablage einfügen (Text oder Bild)">${I.paste}</button>
         <label class="iconbtn" aria-label="Foto oder Datei" style="cursor:pointer">${I.cam}<input type="file" class="vh" data-act="file" accept="image/*,application/pdf"></label>
         <button class="primary round" style="margin-left:auto;min-height:44px">Ablegen</button></div>
     </form>
@@ -666,7 +666,7 @@ document.addEventListener('click', async e => {
     case 'setMe': lsSet('me', el.dataset.w); render(); break;
     case 'newTripOpen': newTrip = true; render(); break;
     case 'newTripCancel': newTrip = false; render(); break;
-    case 'paste': try { const t = await navigator.clipboard.readText(); const ta = $('#idee'); ta.value = (ta.value ? ta.value.replace(/\s+$/, '') + '\n\n' : '') + t; lsSet('draft-' + id, ta.value); } catch (err) { toast('Einfügen nicht erlaubt – lange ins Feld tippen und „Einsetzen“ wählen'); } break;
+    case 'paste': await pasteFromClipboard(id); break;
     case 'sel': if (el.disabled) break; pickSel[el.dataset.r] = el.dataset.k; render(); break;
     case 'vote': commit({ t: 'vote', trip: id, r: el.dataset.r, k: el.dataset.k, who: me() }); toast(`${el.dataset.k} vorgeschlagen – für ${me() === 'J' ? 'Anne' : 'Jörg'} sichtbar`); break;
     case 'decide': {
@@ -716,13 +716,40 @@ document.addEventListener('input', e => {
 document.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.act === 'weight') commit({ t: 'setWeight', key: el.dataset.k, val: +el.value });
-  if (el.dataset.act === 'file' && el.files[0]) {
-    const file = el.files[0], id = route().id;
-    try { toast('Wird hochgeladen …'); const m = await dbxPutFile(`${FILES_DIR}/${id}/${Date.now()}-${file.name.replace(/[^\w.\-]+/g, '_')}`, file);
-      const ta = $('#idee'); const text = (ta && ta.value.trim()) || 'Datei: ' + file.name;
-      commit({ t: 'addInbox', trip: id, item: { id: 'in-' + uid(), who: me(), text, file: m.path_display, ts: Date.now(), status: 'neu' } }); lsDel('draft-' + id); toast('Datei im Eingang abgelegt'); }
-    catch (err) { toast(err.message); }
-  }
+  if (el.dataset.act === 'file' && el.files[0]) { await uploadToInbox(el.files[0], route().id); el.value = ''; }
+});
+/* Datei oder Bild (auch aus der Zwischenablage, z. B. Bildschirmfoto „Kopieren und löschen“) hochladen und im Eingang ablegen */
+async function uploadToInbox(file, id) {
+  const ext = (file.type.split('/')[1] || 'bin').replace('jpeg', 'jpg').replace(/[^\w]+/g, '');
+  const name = file.name && file.name !== 'image.png' ? file.name : `Bild-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.${ext}`;
+  try { toast('Wird hochgeladen …'); const m = await dbxPutFile(`${FILES_DIR}/${id}/${Date.now()}-${name.replace(/[^\w.\-]+/g, '_')}`, file);
+    const ta = $('#idee'); const text = (ta && ta.value.trim()) || (file.type.startsWith('image/') ? 'Bild: ' : 'Datei: ') + name;
+    if (ta) ta.value = '';
+    commit({ t: 'addInbox', trip: id, item: { id: 'in-' + uid(), who: me(), text, file: m.path_display, ts: Date.now(), status: 'neu' } }); lsDel('draft-' + id); toast(file.type.startsWith('image/') ? 'Bild im Eingang abgelegt' : 'Datei im Eingang abgelegt'); }
+  catch (err) { toast(err.message); }
+}
+async function pasteFromClipboard(id) {
+  const ta = $('#idee');
+  const addText = t => { if (!t || !ta) return; ta.value = (ta.value ? ta.value.replace(/\s+$/, '') + '\n\n' : '') + t; lsSet('draft-' + id, ta.value); };
+  try {
+    if (navigator.clipboard && navigator.clipboard.read) {
+      const items = await navigator.clipboard.read();
+      for (const it of items) {
+        const typ = it.types.find(t => t.startsWith('image/') || t === 'application/pdf');
+        if (typ) { const blob = await it.getType(typ); await uploadToInbox(new File([blob], '', { type: typ }), id); return; }
+      }
+      for (const it of items) if (it.types.includes('text/plain')) { addText(await (await it.getType('text/plain')).text()); return; }
+      toast('Zwischenablage ist leer'); return;
+    }
+    addText(await navigator.clipboard.readText());
+  } catch (err) { toast('Einfügen nicht erlaubt – lange ins Feld tippen und „Einsetzen“ wählen'); }
+}
+/* Bild direkt ins Eingabefeld einsetzen (lange tippen › Einsetzen) */
+document.addEventListener('paste', async e => {
+  if (!e.target || e.target.id !== 'idee' || !e.clipboardData) return;
+  const f = [...e.clipboardData.items].filter(i => i.kind === 'file').map(i => i.getAsFile()).find(x => x && (x.type.startsWith('image/') || x.type === 'application/pdf'));
+  if (!f) return;
+  e.preventDefault(); await uploadToInbox(f, route().id);
 });
 
 async function checkUpdate() {
