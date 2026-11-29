@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'womo.';
-const APP_VERSION = 20;
+const APP_VERSION = 21;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für Claude an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -374,16 +374,17 @@ function vHome() {
 }
 function vEingabe(id) {
   const T = view.trips[id];
-  const list = T.inbox.slice(0, 30).map(x => `<div class="entry">${av(x.who)}<span class="txt">${esc(x.text)}${x.file ? `<br><span class="tiny muted">📎 ${esc(x.file.split('/').pop())}</span>` : ''}<br><span class="tiny muted">${esc(PEOPLE[x.who] || '')} · ${fmtWhen(x.ts)}</span></span>
+  const list = T.inbox.slice(0, 30).map(x => `<div class="entry">${av(x.who)}<span class="txt">${esc(x.text)}${x.file ? `<br><span class="tiny muted">${/\.(jpe?g|png|heic|gif|webp)$/i.test(x.file) ? '🖼' : '📎'} ${esc(x.file.split('/').pop().replace(/^\d+-/, ''))}</span>` : ''}<br><span class="tiny muted">${esc(PEOPLE[x.who] || '')} · ${fmtWhen(x.ts)}</span></span>
     <span class="stack" style="gap:4px;align-items:flex-end">${x.status === 'bewertet' ? `<span class="pill p-ok">bewertet</span>` : `<span class="pill p-bad">neu</span>`}<button class="toplink tiny danger" data-act="delInbox" data-i="${x.id}" aria-label="Eintrag löschen" style="min-height:32px;padding:0 2px">Löschen</button></span></div>`).join('');
   const waiting = T.inbox.filter(x => x.status !== 'bewertet').length, todo = claudeTodo(T), anyTodo = claudeTodoAll();
   return `<div class="screen">${topHdr('#/', 'Reisen', `${T.name} · Eingabe`, 'Alles rein – Claude sortiert, prüft und bewertet')}
   <main class="content">
     <form class="bigform" data-act="inbox"><label class="vh" for="idee">Idee, Vorschlag, Kriterium oder Link</label>
       <textarea id="idee" name="text" placeholder="Ideen, Orte, Wünsche, Kriterien, Links, KI-Antworten … einfach hier hinein schreiben oder einfügen.">${esc(lsGet('draft-' + id, ''))}</textarea>
+      ${(attach[id] || []).length ? `<div class="attach">${attach[id].map((a, i) => `<span class="thumb">${a.url ? `<img src="${a.url}" alt="">` : `<span class="tiny">📄 ${esc(a.file.name || 'PDF')}</span>`}<button type="button" data-act="unattach" data-n="${i}" aria-label="Anhang entfernen">×</button></span>`).join('')}</div>` : ''}
       <div class="tools"><button type="button" class="iconbtn" data-act="paste" aria-label="Aus Zwischenablage einfügen (Text oder Bild)">${I.paste}</button>
-        <label class="iconbtn" aria-label="Foto oder Datei" style="cursor:pointer">${I.cam}<input type="file" class="vh" data-act="file" accept="image/*,application/pdf"></label>
-        <button class="primary round" style="margin-left:auto;min-height:44px">Ablegen</button></div>
+        <label class="iconbtn" aria-label="Foto oder Datei" style="cursor:pointer">${I.cam}<input type="file" class="vh" data-act="file" accept="image/*,application/pdf" multiple></label>
+        <button class="primary round" style="margin-left:auto;min-height:44px">Ablegen${(attach[id] || []).length ? ` (${attach[id].length} ${attach[id].length > 1 ? 'Anhänge' : 'Anhang'})` : ''}</button></div>
     </form>
     <div class="card" style="overflow:hidden"><div class="between pad" style="padding-bottom:4px"><span class="label" style="padding:0">Zuletzt abgelegt</span><span class="small muted">${waiting ? `${waiting} warte${waiting > 1 ? 'n' : 't'} auf Claude` : 'alles bewertet'}</span></div>
       ${list || '<div class="empty">Noch nichts abgelegt.</div>'}</div>
@@ -667,6 +668,7 @@ document.addEventListener('click', async e => {
     case 'newTripOpen': newTrip = true; render(); break;
     case 'newTripCancel': newTrip = false; render(); break;
     case 'paste': await pasteFromClipboard(id); break;
+    case 'unattach': { const a = (attach[id] || []).splice(+el.dataset.n, 1)[0]; if (a && a.url) URL.revokeObjectURL(a.url); render(); break; }
     case 'sel': if (el.disabled) break; pickSel[el.dataset.r] = el.dataset.k; render(); break;
     case 'vote': commit({ t: 'vote', trip: id, r: el.dataset.r, k: el.dataset.k, who: me() }); toast(`${el.dataset.k} vorgeschlagen – für ${me() === 'J' ? 'Anne' : 'Jörg'} sichtbar`); break;
     case 'decide': {
@@ -704,6 +706,7 @@ document.addEventListener('submit', async e => {
     commit({ t: 'rcomment', trip: id, r: f.dataset.r, item: { id: 'cm-' + uid(), who: me(), text: 'Gegenvorschlag: ' + text, ts: Date.now() } });
     toast('Gegenvorschlag im Eingang – Claude bewertet ihn beim nächsten Anstoß'); }
   else if (act === 'tripEdit') { const name = f.name.value.trim(); if (!name) return toast('Bitte einen Namen eingeben'); commit({ t: 'setTrip', trip: id, patch: { name, period: f.period.value.trim(), start: f.start.value || '', notes: f.notes.value.replace(/\s+$/, '') } }); toast('Gespeichert'); location.hash = '#/bearbeiten'; }
+  else if (act === 'inbox' && (attach[id] || []).length) { await submitAttachments(id, f.text.value.trim()); }
   else if (act === 'inbox') { const text = f.text.value.trim(); if (!text) return; const last = view.trips[id].inbox[0]; if (last && last.text === text && Date.now() - last.ts < 10000) return; f.text.value = ''; commit({ t: 'addInbox', trip: id, item: { id: 'in-' + uid(), who: me(), text, ts: Date.now(), status: 'neu' } }); lsDel('draft-' + id); toast('Im Eingang abgelegt'); }
   else if (act === 'comment') { const inp = f.querySelector('input'); const text = inp.value.trim(); if (!text) return; commit({ t: 'comment', trip: id, s: r.sub, c: f.dataset.c, item: { id: 'cm-' + uid(), who: me(), text, ts: Date.now() } }); }
   else if (act === 'rcomment') { const inp = f.querySelector('input'); const text = inp.value.trim(); if (!text) return; commit({ t: 'rcomment', trip: id, r: f.dataset.r, item: { id: 'cm-' + uid(), who: me(), text, ts: Date.now() } }); }
@@ -716,17 +719,31 @@ document.addEventListener('input', e => {
 document.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.act === 'weight') commit({ t: 'setWeight', key: el.dataset.k, val: +el.value });
-  if (el.dataset.act === 'file' && el.files[0]) { await uploadToInbox(el.files[0], route().id); el.value = ''; }
+  if (el.dataset.act === 'file' && el.files.length) { const id = route().id; [...el.files].forEach(f => addAttach(id, f)); el.value = ''; }
 });
-/* Datei oder Bild (auch aus der Zwischenablage, z. B. Bildschirmfoto „Kopieren und löschen“) hochladen und im Eingang ablegen */
-async function uploadToInbox(file, id) {
-  const ext = (file.type.split('/')[1] || 'bin').replace('jpeg', 'jpg').replace(/[^\w]+/g, '');
-  const name = file.name && file.name !== 'image.png' ? file.name : `Bild-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.${ext}`;
-  try { toast('Wird hochgeladen …'); const m = await dbxPutFile(`${FILES_DIR}/${id}/${Date.now()}-${name.replace(/[^\w.\-]+/g, '_')}`, file);
-    const ta = $('#idee'); const text = (ta && ta.value.trim()) || (file.type.startsWith('image/') ? 'Bild: ' : 'Datei: ') + name;
-    if (ta) ta.value = '';
-    commit({ t: 'addInbox', trip: id, item: { id: 'in-' + uid(), who: me(), text, file: m.path_display, ts: Date.now(), status: 'neu' } }); lsDel('draft-' + id); toast(file.type.startsWith('image/') ? 'Bild im Eingang abgelegt' : 'Datei im Eingang abgelegt'); }
-  catch (err) { toast(err.message); }
+/* Anhänge (Fotos, Bildschirmfotos, PDFs) erst im Eingabefeld zeigen, beim „Ablegen“ hochladen */
+const attach = {};
+function addAttach(id, file) {
+  (attach[id] = attach[id] || []).push({ file, url: file.type.startsWith('image/') ? URL.createObjectURL(file) : '' });
+  render(); toast(file.type.startsWith('image/') ? 'Bild eingefügt – mit „Ablegen“ in den Eingang' : 'Datei eingefügt – mit „Ablegen“ in den Eingang');
+}
+let uploading = false;
+async function submitAttachments(id, text) {
+  if (uploading) return; uploading = true;
+  const list = attach[id].slice(), n = list.length, stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
+  try {
+    for (let i = 0; i < n; i++) {
+      const file = list[i].file, ext = (file.type.split('/')[1] || 'bin').replace('jpeg', 'jpg').replace(/[^\w]+/g, '');
+      const name = file.name && file.name !== 'image.png' ? file.name : `Bild-${stamp}${n > 1 ? '-' + (i + 1) : ''}.${ext}`;
+      toast(n > 1 ? `Wird hochgeladen … (${i + 1}/${n})` : 'Wird hochgeladen …');
+      const m = await dbxPutFile(`${FILES_DIR}/${id}/${Date.now()}-${name.replace(/[^\w.\-]+/g, '_')}`, file);
+      const t = (text || (file.type.startsWith('image/') ? 'Bild' : 'Datei: ' + name)) + (n > 1 ? ` (${i + 1}/${n})` : '');
+      commit({ t: 'addInbox', trip: id, item: { id: 'in-' + uid(), who: me(), text: t, file: m.path_display, ts: Date.now(), status: 'neu' } });
+      attach[id].splice(attach[id].indexOf(list[i]), 1); if (list[i].url) URL.revokeObjectURL(list[i].url);
+    }
+    lsDel('draft-' + id); const ta = $('#idee'); if (ta) ta.value = ''; render(); toast('Im Eingang abgelegt');
+  } catch (err) { render(); toast(err.message); }
+  finally { uploading = false; }
 }
 async function pasteFromClipboard(id) {
   const ta = $('#idee');
@@ -736,7 +753,7 @@ async function pasteFromClipboard(id) {
       const items = await navigator.clipboard.read();
       for (const it of items) {
         const typ = it.types.find(t => t.startsWith('image/') || t === 'application/pdf');
-        if (typ) { const blob = await it.getType(typ); await uploadToInbox(new File([blob], '', { type: typ }), id); return; }
+        if (typ) { const blob = await it.getType(typ); addAttach(id, new File([blob], '', { type: typ })); return; }
       }
       for (const it of items) if (it.types.includes('text/plain')) { addText(await (await it.getType('text/plain')).text()); return; }
       toast('Zwischenablage ist leer'); return;
@@ -749,7 +766,7 @@ document.addEventListener('paste', async e => {
   if (!e.target || e.target.id !== 'idee' || !e.clipboardData) return;
   const f = [...e.clipboardData.items].filter(i => i.kind === 'file').map(i => i.getAsFile()).find(x => x && (x.type.startsWith('image/') || x.type === 'application/pdf'));
   if (!f) return;
-  e.preventDefault(); await uploadToInbox(f, route().id);
+  e.preventDefault(); addAttach(route().id, f);
 });
 
 async function checkUpdate() {

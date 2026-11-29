@@ -137,3 +137,7 @@ input[type=text], input[type=date], input:not([type]), textarea, select { border
 .satmap { height: 260px; border-radius: 12px; overflow: hidden; background: #DDE5EA; }
 .tripcard .flags { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; }
 .tripcard .flags span { font-size: 30px; line-height: 1; filter: drop-shadow(0 2px 4px rgba(0,0,0,.25)); }
+.bigform .attach { display: flex; flex-wrap: wrap; gap: 8px; }
+.bigform .thumb { position: relative; width: 72px; height: 72px; border-radius: 10px; border: 1px solid var(--line); overflow: hidden; display: grid; place-items: center; background: #fff; }
+.bigform .thumb img { width: 100%; height: 100%; object-fit: cover; }
+.bigform .thumb button { position: absolute; top: 2px; right: 2px; width: 24px; height: 24px; border-radius: 12px; border: 0; background: rgba(0,0,0,.6); color: #fff; font-size: 16px; line-height: 24px; padding: 0; }
