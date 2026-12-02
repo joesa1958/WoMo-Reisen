@@ -54,6 +54,23 @@ Der Mac wird nur für Claude gebraucht (Lesen/Schreiben der Dropbox-Datei, abend
 4. **Geplante Aufgabe umziehen:** Die Aufgabe „WoMo-Reisen Eingang verarbeiten“ (täglich 20:57 Uhr) ist an den alten Mac gebunden. Auf dem neuen Mac in Claude Desktop bei dieser Aufgabe „Diesen Computer verwenden“ einschalten – oder im Chat sagen: **„Richte die geplante Aufgabe WoMo-Reisen für diesen Mac neu ein.“**
 5. Test: im Chat „Bitte Eingang von WoMo-Reisen verarbeiten“ – Claude muss die Datei lesen können.
 
+## 4a. Geplante Aufgabe neu anlegen (falls sie fehlt)
+
+Name **„WoMo-Reisen Eingang verarbeiten“**, täglich **20:57 Uhr** (Europe/Berlin), an den Mac gebunden, Ordner `~/Library/CloudStorage` freigegeben, Benachrichtigung aufs iPhone. Im Chat genügt: „Lege die geplante Aufgabe aus INSTALLATION.md Abschnitt 4a an.“ Auftragstext (Stand 02.12.2026):
+
+```
+Abendlicher Lauf für die Reiseplanungs-App „WoMo-Reisen“ von Jörg und Anne (GitHub-Repo joesa1958/WoMo-Reisen, öffentlich). Aufgabe: neue Einträge im Eingang prüfen und als Bewertungen anlegen – sonst nichts.
+
+1. Lies zuerst im Repo die Datei DATENFORMAT.md (https://github.com/joesa1958/WoMo-Reisen/blob/main/DATENFORMAT.md) – sie beschreibt Datenformat und Arbeitsweise verbindlich.
+2. Hole die Datendatei vom Mac: ~/Library/CloudStorage/Dropbox/Apps/Wohnmobil-Checkliste/womo-reisen.json (über die Geräte-Tools stagen). Prüfe alle Reisen. Wenn in keiner Reise ein Eingangs-Eintrag mit "status": "neu" liegt: nichts ändern, nichts schreiben, Lauf beenden (keine Benachrichtigung nötig).
+3. Für jeden neuen Eintrag: im Netz recherchieren und gegen das Stammprofil (profile.info, profile.weights, harte Regeln) prüfen. Eine Bewertung (review) anlegen mit Fakten, Urteil (lohnt/knapp/nein), Auswirkungen auf die Route (Strecke, Nächte, Termine, Kosten, Tour-Note vorher/nachher) und Alternativen A–D mit "ops" sowie Empfehlung. Gegenvorschläge (Eintrag mit Feld "re") als neue Alternative(n) E, F … in der genannten Bewertung ergänzen. Rückfragen in comments beantworten (who: "C"). Eintrag danach auf "bewertet" setzen und "review" verknüpfen.
+4. Niemals die Route selbst (stations) ändern und nichts anfassen, was als "fest" markiert ist. Keine Einträge löschen.
+5. Schreiben: Ergebnis in eine NEUE, eindeutig benannte Ausgabedatei legen (z. B. womo-reisen-auto-<Zeitstempel>.json), einige Sekunden warten, dann auf den Mac zurückschreiben mit expectedMtimeMs der gelesenen Version. Ist die Datei inzwischen geändert worden: neu lesen und neu aufsetzen. Danach die Datei erneut stagen und prüfen, dass die neuen Bewertungen wirklich enthalten und die Einträge des Eingangs vollständig erhalten sind.
+6. Beträge im Text als „EUR 1.234,-“ schreiben. Rückmeldung an den Nutzer nur als kurzer Hinweis auf Deutsch, keine Zusammenfassung der Bewertung – z. B. „WoMo-Reisen: 2 neue Bewertungen (Baltikum) – bitte in der App schauen.“
+
+Ist der Mac nicht erreichbar, nichts tun und kurz melden, dass der Lauf ausgefallen ist.
+```
+
 ## 5. Notfall – etwas ist weg
 
 - **Daten verändert oder gelöscht:** dropbox.com → `Apps/Wohnmobil-Checkliste/` → Datei → **Versionsverlauf** → ältere Version wiederherstellen (gelöschte Dateien unter „Gelöschte Dateien“). Danach in der App aktualisieren. Alternativ eine exportierte Sicherung importieren (WoMo-Check, Reisen).
