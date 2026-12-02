@@ -31,3 +31,5 @@ Ohne Dropbox-Verbindung zeigt die Seite nur „Verbindung zur Dropbox herstellen
 Dropbox hebt frühere Versionen von `womo-reisen.json` auf (Versionsverlauf). In der App: Einstellungen → Exportieren.
 
 Datenformat und Arbeitsweise für Claude: [DATENFORMAT.md](DATENFORMAT.md).
+
+Neues iPhone oder neuer Mac, Notfall: [INSTALLATION.md](INSTALLATION.md) (gilt für alle Reise-Apps).

@@ -7,8 +7,8 @@ const NUDGE_URL = 'https://claude.ai/new?q=' + encodeURIComponent(NUDGE_TXT);
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
-const LS = 'womo.';
-const APP_VERSION = 22;
+const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
+const APP_VERSION = 23;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für Claude an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -32,6 +32,18 @@ const clone = o => JSON.parse(JSON.stringify(o));
 function lsGet(k, d) { try { const v = localStorage.getItem(LS + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
 function lsSet(k, v) { try { localStorage.setItem(LS + k, JSON.stringify(v)); } catch (e) {} }
 function lsDel(k) { try { localStorage.removeItem(LS + k); } catch (e) {} }
+/* Einmalige Übernahme aus dem alten, mit der Wohnmobil-Checkliste geteilten Präfix 'womo.' */
+(function migrateStorage() {
+  try {
+    if (localStorage.getItem(LS + 'migrated')) return;
+    const old = k => localStorage.getItem('womo.' + k);
+    let ours = false; try { const j = JSON.parse(old('base') || 'null'); ours = !!(j && j.trips); } catch (e) {}
+    const keys = ['refresh', 'me', 'routeMode', 'profTab'].concat(ours ? ['base', 'rev', 'pending', 'lastSync'] : []);
+    keys.forEach(k => { const v = old(k); if (v != null && localStorage.getItem(LS + k) == null) localStorage.setItem(LS + k, v); });
+    Object.keys(localStorage).filter(k => k.startsWith('womo.draft-')).forEach(k => localStorage.setItem(LS + k.slice(5), localStorage.getItem(k)));
+    localStorage.setItem(LS + 'migrated', '1');
+  } catch (e) {}
+})();
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600); }
 const PEOPLE = { J: 'Jörg', A: 'Anne', C: 'Claude' };
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
