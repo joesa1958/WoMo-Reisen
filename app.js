@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
-const APP_VERSION = 31;
+const APP_VERSION = 32;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für KI-Assistent an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -489,6 +489,15 @@ function vHome() {
 /* ---------- Direkte API-Bewertung (V31, Text-Pilot) ---------- */
 const WOMO_API='https://gutessen-api.blue-poetry-1592.workers.dev';
 let apiBusy=false, apiUsage=null;
+function apiDraft(id){return lsGet('apiDraft-'+id,null);}
+function apiReport(id,stage,message){lsSet('apiReport-'+id,{ts:Date.now(),stage,message:String(message).slice(0,800)});}
+function apiReportHtml(id){
+  const r=lsGet('apiReport-'+id,null),d=apiDraft(id);
+  if(!r&&!d)return '';
+  return '<div class="card pad stack small" role="status"><b>API-Status'+(r?' · '+esc(fmtWhen(r.ts)):'')+'</b>'+
+    (r?'<span>'+esc(r.stage)+': '+esc(r.message)+'</span>':'')+
+    (d?'<span>API-Antwort auf diesem Gerät zwischengespeichert. Erneute Importprüfung ohne KI-Kosten.</span><button class="secondary" data-act="apiRetry" '+(apiBusy||importingReviews?'disabled':'')+'>Gespeichertes Ergebnis prüfen</button><button class="secondary danger" data-act="apiDiscard" '+(apiBusy?'disabled':'')+'>API-Zwischensicherung verwerfen</button>':'')+'</div>';
+}
 function apiWork(T){
   return (T?.inbox||[]).filter(x=>x.status==='neu'&&!x.file&&!x.re&&typeof x.text==='string'&&x.text.trim()).slice(0,10).map(x=>({id:x.id,text:x.text,who:x.who,ts:x.ts}));
 }
@@ -555,36 +564,62 @@ function apiContext(d,T){
     stations:(T.stations||[]).map(s=>({id:s.id,name:s.name,nights:s.nights,ort:s.ort,status:s.status,chosen:s.chosen,lat:s.lat,lon:s.lon,cc:s.cc,legIn:s.legIn,note:s.note,tags:s.tags,
     candidates:(s.candidates||[]).map(c=>({id:c.id,name:c.name,place:c.place,price:c.price,scores:c.scores,summary:c.summary,hardFail:c.hardFail,dropped:c.dropped}))}))}};
 }
-async function apiRun(id){
+async function apiImportDraft(id,d){
+  if(!d||d.trip!==id||!Array.isArray(d.work)||!d.work.length)throw Error('Keine gültige API-Zwischensicherung');
+  apiReport(id,'Importprüfung','Antwort empfangen; Format und Eingänge werden geprüft');
+  const p=apiNormalize(d.result,id,d.basis,d.work,d.ts);
+  await sync(true);
+  const fresh=view.trips[id];
+  if(store.status!=='ok'||store.pending.length||!fresh)throw Error('Dropbox-Abgleich nicht abgeschlossen');
+  if(fresh.aiImports?.includes(p.id)){lsDel('apiDraft-'+id);apiReport(id,'Erfolg','Bewertung bereits übernommen');return;}
+  if(AiReviews.basis(view,fresh)!==d.basis||d.work.some(x=>{const y=fresh.inbox.find(z=>z.id===x.id);return !y||y.status!=='neu'||y.text!==x.text||y.ts!==x.ts||y.who!==x.who||y.file||y.re;}))throw Error('Eingang oder Reise inzwischen geändert – Ergebnis nicht übernommen');
+  if(AiReviews.apply(clone(view),p)!=='applied')throw Error('Bewertung nicht mehr aktuell');
+  const name='womo-bewertung-'+p.id+'.json',path='/'+name;
+  // Striktes add ohne Umbenennung; vorhandenes identisches Paket kann erneut importiert werden.
+  const prior=await dbxDownload(path);
+  if(prior){
+    if(JSON.stringify(prior.data)!==JSON.stringify(p))throw Error('Bewertungsdatei existiert mit abweichendem Inhalt');
+  }else{
+    const r=await fetch('https://content.dropboxapi.com/2/files/upload',{signal:dbxSignal(),method:'POST',
+      headers:{Authorization:'Bearer '+await accessToken(),'Content-Type':'application/octet-stream','Dropbox-API-Arg':dbxArg({path,mode:'add',autorename:false,mute:true,strict_conflict:true})},
+      body:new Blob([JSON.stringify(p)],{type:'application/octet-stream'})});
+    if(!r.ok)throw Error('Paket-Upload fehlgeschlagen (Dropbox HTTP '+r.status+')');
+  }
+  apiReport(id,'Dropbox','Bewertungsdatei gespeichert; Übernahme läuft');
+  await importReviews(true);
+  if(!store.base.trips[id]?.aiImports?.includes(p.id))throw Error('Paket gespeichert – Importstatus prüfen');
+  lsDel('apiDraft-'+id);
+  apiReport(id,'Erfolg','API-Bewertung übernommen');
+  toast('API-Bewertung übernommen');
+}
+async function apiRun(id,retry=false){
   if(apiBusy||importingReviews)return toast('KI-Abgleich läuft bereits');
   if(!connected()||!me())return toast('Bitte zuerst Dropbox verbinden');
-  const token=apiToken();if(!token){location.hash='#/einstellungen';return toast('Bitte den WoMo-Zugang einrichten');}
+  const existing=apiDraft(id);
+  if(!retry&&existing)return toast('Gespeichertes Ergebnis prüfen oder verwerfen – keine neue Anfrage');
+  const token=apiToken();if(!retry&&!token){location.hash='#/einstellungen';return toast('Bitte den WoMo-Zugang einrichten');}
   apiBusy=true;
+  let stage='Dropbox-Abgleich';
   try{
     document.activeElement?.blur();render();
+    if(retry){stage='Importprüfung';await apiImportDraft(id,existing);return;}
     await importReviews(true);
     if(store.status!=='ok'||store.pending.length||reviewImportReport?.fatal)throw Error('Dropbox-Abgleich nicht abgeschlossen');
     const T=view.trips[id],work=apiWork(T);
-    if(!work.length)return toast('Keine offenen Texteingänge – keine KI-Kosten');
+    if(!work.length){apiReport(id,'Keine Anfrage','Keine offenen Texteingänge – keine KI-Kosten');return toast('Keine offenen Texteingänge – keine KI-Kosten');}
     const basis=AiReviews.basis(view,T),context=apiContext(view,T);
     if(!confirm(work.length+' Texteingang/-eingänge jetzt kostenpflichtig mit OpenAI bewerten? Relevante Reise- und Profilinformationen werden über den geschützten Worker übertragen. Anhänge, Rückfragen und Routenoperationen bleiben beim bisherigen ChatGPT-Weg.'))return;
     if(new TextEncoder().encode(JSON.stringify({trip:id,work,context})).length>60000)throw Error('Auftrag zu groß – bitte bisherigen ChatGPT-Weg nutzen');
-    toast('API recherchiert …');
+    stage='API-Anfrage';apiReport(id,stage,'Recherche gestartet');toast('API recherchiert …');
     const result=await apiCall('/womo-review',token,{trip:id,basis,work,context});
     apiSetUsage(result.usage);
-    if(result.status==='nothing_to_do')return toast('Keine Bewertung notwendig');
-    const p=apiNormalize(result,id,basis,work,Date.now());
-    await sync(true);
-    const fresh=view.trips[id];
-    if(store.status!=='ok'||store.pending.length||!fresh||AiReviews.basis(view,fresh)!==basis||work.some(x=>{const y=fresh.inbox.find(z=>z.id===x.id);return !y||y.status!=='neu'||y.text!==x.text||y.ts!==x.ts||y.who!==x.who||y.file||y.re;}))throw Error('Eingang oder Reise inzwischen geändert – Ergebnis nicht übernommen');
-    if(AiReviews.apply(clone(view),p)!=='applied')throw Error('Bewertung nicht mehr aktuell');
-    const path='/womo-bewertung-'+p.id+'.json';
-    const uploaded=await dbxPutFile(path,new Blob([JSON.stringify(p)],{type:'application/octet-stream'}));
-    if(uploaded.name!=='womo-bewertung-'+p.id+'.json')throw Error('Bewertungsdatei konnte nicht eindeutig gespeichert werden');
-    await importReviews(true);
-    if(store.base.trips[id]?.aiImports?.includes(p.id))toast('API-Bewertung übernommen');
-    else toast('Paket in Dropbox gespeichert – Importstatus prüfen');
-  }catch(e){toast(e.name==='AbortError'?'API-Zeitlimit – Kostenstand prüfen, nicht sofort wiederholen':e.message+' – Kostenstand prüfen');}
+    if(result.status==='nothing_to_do'){apiReport(id,'Keine Anfrage','Keine Bewertung notwendig');return;}
+    stage='Importprüfung';
+    const d={trip:id,basis,work,ts:Date.now(),result};
+    lsSet('apiDraft-'+id,d);
+    if(!apiDraft(id))apiReport(id,stage,'Lokale Zwischensicherung nicht verfügbar; Import wird versucht');
+    await apiImportDraft(id,d);
+  }catch(e){const msg=e.name==='AbortError'?'Zeitlimit erreicht – Kostenstand prüfen, nicht sofort wiederholen':e.message;apiReport(id,stage,msg);toast(msg+' – Kostenstand prüfen');}
   finally{apiBusy=false;if(!editingInput())render();}
 }
 
@@ -606,9 +641,10 @@ function vEingabe(id) {
       ${list || '<div class="empty">Noch nichts abgelegt.</div>'}</div>
     ${todo.length || anyTodo ? `<a class="secondary" href="${NUDGE_URL}" target="_blank" rel="noopener" data-act="nudge" style="min-height:48px">ChatGPT anstoßen${todo.length ? ` (${esc(todo.join(' · '))})` : ''}</a>` : '<span class="secondary off" aria-disabled="true" style="min-height:48px">ChatGPT anstoßen</span>'}
     <div class="tiny muted" style="text-align:center">Optional sofort: ChatGPT öffnen, den kopierten Auftrag einfügen und senden. Der Auftrag enthält das Projekt und die aktuellen Arbeitsanweisungen; auch ein neuer Chat kann sich einlesen. Ansonsten läuft die KI-Prüfung täglich; fertige Pakete werden beim Öffnen automatisch übernommen.</div>
-    <button class="secondary" data-act="apiRun" style="min-height:48px" ${apiBusy||importingReviews||!apiWork(T).length?'disabled':''}>${apiBusy?'API recherchiert …':'API-Bewertung starten ('+apiWork(T).length+')'}</button>
+    <button class="secondary" data-act="apiRun" style="min-height:48px" ${apiBusy||importingReviews||apiDraft(id)||!apiWork(T).length?'disabled':''}>${apiBusy?'API recherchiert …':'API-Bewertung starten ('+apiWork(T).length+')'}</button>
     <div class="tiny muted" style="text-align:center">Optional kostenpflichtig · nur offene Texteingänge dieser Reise · keine Routenoperationen. ${apiToken()?'':'Zugang in Einstellungen hinterlegen.'}</div>
     ${apiUsageHtml()}
+    ${apiReportHtml(id)}
     <button class="secondary" data-act="aiImport" style="min-height:48px" ${importingReviews?'disabled':''}>Neue Bewertungen übernehmen</button>
     ${reviewReportHtml()}
     <div class="tiny muted" style="text-align:center">Die Route bleibt unverändert, bis ihr eine Alternative entscheidet.</div>
@@ -915,6 +951,8 @@ document.addEventListener('click', async e => {
     case 'login': if (!rememberLogin(!isStandalone())) { e.preventDefault(); toast('Einen Moment – bitte nochmal tippen'); } break;
     case 'nudge': try { navigator.clipboard.writeText(NUDGE_TXT).catch(() => {}); } catch (err) {} break;
     case 'apiRun': await apiRun(id); break;
+    case 'apiRetry': await apiRun(id,true); break;
+    case 'apiDiscard': if(!apiBusy&&confirm('Nur die lokale API-Zwischensicherung löschen? Bereits gespeicherte Dropbox-Dateien bleiben erhalten.')){lsDel('apiDraft-'+id);apiReport(id,'Verworfen','Lokale Zwischensicherung gelöscht');render();} break;
     case 'apiUsage': await apiReadUsage(); break;
     case 'apiClear': lsDel('womoApiToken'); apiUsage=null; render(); break;
     case 'aiImport': await importReviews(); break;
