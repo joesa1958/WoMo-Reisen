@@ -2,9 +2,17 @@
 
 Stand: 2026-12-13
 
+## API-Infrastruktur – 13.12.2026
+
+- Bestehender Cloudflare Worker `gutessen-api` erweitert, V2.2 aktiv; D1 `app-api-usage`, Binding `API_USAGE_DB`, separater WoMo-Zugang als Secret. Nach Schlüsselwechsel neuer Zugang erfolgreich geprüft; Ablehnung des alten Schlüssels nicht separat getestet.
+- Authentifizierter Verbrauchsendpunkt und leere Anfrage erfolgreich getestet. Zwei HTTP-400-Testanfragen (Websuche mit JSON-Modus) nach Korrektur ohne erfasste Kosten; Reservierungen gezielt freigegeben. Eine erfolgreiche Webrecherche: 13.008 Input-, 696 Output-Token, eine Suche, Worker-Kostenschätzung 0,026488 USD, keine offene Reservierung. Vorläufiges serverseitiges Monatsbudget 4 USD; Abgleich mit Rechnung und reale Budgetgrenze offen. GutEssen-Fototest nach Worker-Update offen.
+- V31 API-Pilot: optionaler zusätzlicher Knopf für maximal zehn offene Texteingänge der ausgewählten Reise (keine Anhänge, Gegenvorschläge, Rückfragen, Platz-/Etappenaufträge oder Routenoperationen); bisherige Wege bleiben unverändert. Zugang lokal pro Gerät, Kostenanzeige per Abruf. Paketformat wird clientseitig normalisiert, gegen tatsächliche Eingänge und bestehenden AiReviews-Validator geprüft, separat in Dropbox gespeichert und über vorhandenen Import übernommen. Kein Upload bei erkennbar geänderter Basis oder Eingang. Gleichzeitige Auslösung auf zwei Geräten kann weiterhin doppelte Recherchekosten verursachen; bestehende Importprüfung verhindert doppelte Übernahme.
+- V31: neun isolierte Prüfungen der Normalisierung/Filterung in der Entwicklungsumgebung erfolgreich. Vollständiger Browser-, Dropbox- und iPhone-Test sowie Veröffentlichung noch offen. Keine realen Reiseinhalte oder Zugangsdaten im Repo.
+- Täglicher Auslöser laut Nutzervereinbarung jetzt 16:00 Uhr (Europe/Berlin), tatsächlichen Aufgabenzeitplan bei Bedarf prüfen.
+
 ## Aktueller Arbeitsstand
 
-- **V30:** Programmänderungen auf GitHub gespeichert; Syntax, kopierter Auftrag und Cache-Versionsnummer geprüft. Veröffentlichung und iPhone-Test noch offen.
+- **V30 (bisheriger Referenzstand):** Programmänderungen auf GitHub gespeichert; Syntax, kopierter Auftrag und Cache-Versionsnummer geprüft. Veröffentlichung und iPhone-Test noch offen.
 - Referenzcommit V30: `7b3ac873dd546994eccff2bab8bb3c3b7440b619`.
 - Änderung: „ChatGPT anstoßen“ kopiert einen eigenständigen Bewertungsauftrag mit Projektname, Repository, Projektstatus, Versionsprüfung, Arbeitsanweisungen und Dropbox-Datenquelle. Ein neuer Chat kann sich selbst einlesen. Einfügen und Senden bleiben manuell; die Projektwahl wird nicht erzwungen.
 - Keine Reisedaten, Bewertungslogik oder Automatik-Zeitplanung geändert.
@@ -16,13 +24,13 @@ Stand: 2026-12-13
 - Veröffentlichung über GitHub Pages: für diesen Commit erfolgreich bestätigt.
 - Erster vollständiger Test auf dem iPhone: vom Nutzer als erfolgreich bestätigt; die dazugehörige Testreise wurde anschließend absichtlich gelöscht.
 - Nächster Schritt: weitere bestehende Testplanung mit manuellem Anstoß und anschließend erneutem zeitgesteuertem Durchlauf erproben. Konkrete Reisedaten bleiben ausschließlich in Dropbox.
-- Testbetrieb: Zeitpunkt der bestehenden täglichen ChatGPT-Aufgabe kann für schnelle Entwicklungstests vorverlegt werden. Stand 2026-12-13: 12:00 Uhr (Europe/Berlin); regulärer Abendtermin erst nach Abschluss der Tests wieder festlegen. Tatsächlichen Zeitplan stets in der Aufgabe prüfen.
+- Testbetrieb: Zeitpunkt der bestehenden täglichen ChatGPT-Aufgabe kann für schnelle Entwicklungstests vorverlegt werden. Stand 2026-12-13: 16:00 Uhr (Europe/Berlin). Tatsächlichen Zeitplan stets in der Aufgabe prüfen.
 
 ## Verbindliches Funktionsprinzip
 
-- Zwei gleichberechtigte Auslöser: manueller Knopf „ChatGPT anstoßen“ und tägliche automatische Prüfung.
+- Zwei bestehende Auslöser: manueller Knopf „ChatGPT anstoßen“ und tägliche automatische Prüfung; zusätzlich optionaler kostenpflichtiger V31-API-Pilot.
 - KI recherchiert und bewertet offene Eingänge, erste Entwürfe, Gegenvorschläge, Rückfragen, fehlende Plätze und neu zu berechnende Etappen.
-- Direkte Dropbox-Verbindung ohne laufenden Mac und ohne separat abgerechnete KI-API.
+- Direkte Dropbox-Verbindung ohne laufenden Mac; die zwei bisherigen Wege nutzen keine separat abgerechnete KI-API.
 - Ergebnisse ausschließlich als separate, validierte Bewertungspakete in Dropbox. Keine direkte Änderung der Hauptdatei, Route, Stimmen oder Entscheidungen durch die KI.
 - Die App übernimmt neue Pakete beim Öffnen bzw. Zurückkehren automatisch; manuelle Übernahme bleibt möglich.
 - Bei offenem Gegenvorschlag sind die alten Alternativen gesperrt. Die neue Bewertung ersetzt sie für die Entscheidung; die Historie bleibt erhalten.
