@@ -1,5 +1,7 @@
 # WoMo-Reisen
 
+**Verbindlicher Arbeitsbeginn für Chat und Work:** Zuerst [PROJEKTSTATUS.md](PROJEKTSTATUS.md) und die aktuelle Versionsnummer lesen. Nach Entwicklungsänderungen und relevanten Tests den Projektstatus aktualisieren.
+
 Reiseplanung fürs Wohnmobil – fürs iPhone gemacht, auf Basis der Reise-App [Urlaubspackliste](https://github.com/joesa1958/Urlaubspackliste).
 
 - **Eingabe:** ein großes freies Feld für Ideen, Orte, Wünsche, Kriterien, Links und KI-Antworten (auch Fotos/PDFs)
