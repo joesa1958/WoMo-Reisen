@@ -71,3 +71,6 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
 6. **Hunde:** Reist der Hund mit, sind Plätze mit bestätigtem Hundeverbot tabu (`hardFail: true`). Unklare oder widersprüchliche Angaben **nicht** ausschließen, sondern als `clarify` („Hundeerlaubnis anfragen“) markieren – der Platz bleibt im Rennen, bis Jörg/Anne ihn in der App als geklärt markieren oder verwerfen. Gleiches gilt für andere offene Muss-Fragen (z. B. Zufahrt).
 7. **Nichts an der Route selbst ändern** – Änderungen nur als Alternativen; entschieden wird in der App. Als `fest` markierte Stationen und Orte mit `ort: "ok"` (bestätigt) nie anfassen oder zum Streichen vorschlagen; `optional` darf als Kürzungsvorschlag genannt werden. Etappen mit Hinweis „rechnet … neu“ (nach Entfernen eines Orts) beim nächsten Lauf als Bewertung mit korrigierten `legIn`/`homeLeg` vorschlagen.
 8. Vor dem Schreiben Bescheid geben, was eingetragen wird.
+
+
+**V39:** Vollständig leere Reisen ohne `initialPlanRequested` erhalten beim Abgleich einmalig über `repairInitialPlan` den Planungsauftrag; Marker bleibt auch nach bewusstem Löschen erhalten. Konflikt-Replay schützt vorhandene Daten.
