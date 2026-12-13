@@ -2,6 +2,11 @@
 
 Stand: 2026-12-13
 
+## V35 – Recherchelinks an den Alternativen (13.12.2026)
+- Nutzerwunsch: Im Prüfbericht die Recherchelinks direkt beim jeweils vorgeschlagenen Campingplatz anzeigen, PiNCAMP zuerst. V35 ordnet vorhandene Quellen anhand des konkreten Namens im Quellentitel sowie vorhandener Kandidatenlinks aus Routenoperationen zu. Nicht zuordenbare Quellen bleiben im vollständigen Quellenverzeichnis; keine erfundenen Links. Auch bereits importierte V32-Bewertungen profitieren ohne neue Recherche.
+- Links als separate anklickbare Elemente außerhalb der Auswahl-Schaltfläche, keine Änderung der Auswahl, keine API-Kosten, keine Änderung am Datenformat, am Worker oder an privaten Reisedaten. Acht isolierte Prüfungen einschließlich Zuordnung der drei Beispielplätze, PiNCAMP-Priorität, Ablehnung, Deduplikation, URL-Prüfung und Darstellung sowie Syntax erfolgreich. Veröffentlichung/iPhone-Test offen. V34 bleibt Rückfallversion.
+- Vollständige Routenoperationen älterer API-Bewertungen weiterhin offen; diese Änderung betrifft nur die Quellenanzeige.
+
 ## V34 – Routenpunkte direkt verschieben (13.12.2026)
 - Nutzerwunsch: Routenpunkte müssen ohne KI-Aufruf frei verschiebbar sein. In der Routenübersicht „Reihenfolge ändern ↑↓“, danach Pfeile pro Station; zusätzlich Pfeile in der Stationsansicht. Auch bestätigte und gebuchte Stationen sind durch den Menschen verschiebbar; Buchungen selbst werden nicht geändert. Nächte, Kandidaten, Auswahl und übrige Stationsdaten bleiben erhalten.
 - Direktes Speichern über bestehendes Dropbox-Operationsprotokoll, Prüfung des erwarteten Nachbarn bei Konflikten, Duplikatschutz. Vorheriger und neuer Stand im Verlauf. Nur Etappen mit geändertem Vorgänger und ggf. die Rückfahrt werden als neu zu berechnen markiert; keine erfundenen km/h. Unvollständige Summen gekennzeichnet. Keine zusätzliche KI-Anfrage.
@@ -38,7 +43,7 @@ Stand: 2026-12-13
 
 ## Aktueller Arbeitsstand
 
-- **V34** implementiert und technisch geprüft; Veröffentlichung/Live-Test offen. V33 auf dem ersten iPhone als Oberfläche bestätigt. **V32** bleibt der letzte auf dem ersten iPhone bestätigte Stand. V30 und V31 sind historische Referenzen.
+- **V35** implementiert und technisch geprüft; Veröffentlichung/Live-Test offen. V34 als Vorversion, iPhone-Verschiebetest noch offen. V33 auf dem ersten iPhone als Oberfläche bestätigt. **V32** bleibt der letzte auf dem ersten iPhone bestätigte Stand. V30 und V31 sind historische Referenzen.
 
 - **V30 (bisheriger Referenzstand):** Programmänderungen auf GitHub gespeichert; Syntax, kopierter Auftrag und Cache-Versionsnummer geprüft. Veröffentlichung und iPhone-Test noch offen.
 - Referenzcommit V30: `7b3ac873dd546994eccff2bab8bb3c3b7440b619`.
