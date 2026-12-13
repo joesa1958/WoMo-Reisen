@@ -2,16 +2,37 @@
    Im Code stehen keine persönlichen Daten. Datenformat: siehe DATENFORMAT.md */
 'use strict';
 
-const NUDGE_TXT = "Bitte bearbeite den Eingang von WoMo-Reisen (Projekt Reisen & Events App). Auch wenn dieser Chat neu ist oder außerhalb des Projekts geöffnet wurde: Lies zuerst PROJEKTSTATUS.md und version.json sowie den aktuellen Stand von main im GitHub-Repository joesa1958/WoMo-Reisen. Lies anschließend dort DATENFORMAT.md, KI-BEWERTUNGEN.md und die relevanten aktuellen Funktionen in app.js und ai-reviews.js. Lies die aktuelle Reisedatei /Apps/Wohnmobil-Checkliste/womo-reisen.json direkt in Dropbox. Bearbeite offene Eingänge und Gegenvorschläge gemäß den Vorgaben, vermeide doppelte Bewertungen und berechne den exakten Basis-Hash. Erzeuge separate validierte Bewertungspakete im vorgesehenen Dropbox-Ordner, prüfe den Upload durch Rücklesen und melde konkrete Fehler. Keine Hauptdatei, Route, Stimmen, Entscheidungen oder Programmdateien ändern. Kein Mac und keine separat abgerechnete KI-API. Wenn nichts zu bewerten ist, keine Dateien erstellen.";
+const NUDGE_TXT = "Bitte bearbeite den Eingang von WoMo-Reisen (Projekt Reisen & Events App). Auch wenn dieser Chat neu ist oder außerhalb des Projekts geöffnet wurde: Lies zuerst PROJEKTSTATUS.md und version.json sowie den aktuellen Stand von main im GitHub-Repository joesa1958/WoMo-Reisen. Lies anschließend dort DATENFORMAT.md, KI-BEWERTUNGEN.md und die relevanten aktuellen Funktionen in app.js und ai-reviews.js. Lies die aktuelle Reisedatei /Apps/Wohnmobil-Checkliste/womo-reisen.json direkt in Dropbox. Bearbeite offene Eingänge (einschließlich automatisch angelegter erster Routenplanung), Gegenvorschläge, fehlende Kartenlagen, Übernachtungspreise, Campingplatzbewertungen und unberechnete Etappen gemäß den Vorgaben, vermeide doppelte Bewertungen und berechne den exakten Basis-Hash. Erzeuge separate validierte Bewertungspakete im vorgesehenen Dropbox-Ordner, prüfe den Upload durch Rücklesen und melde konkrete Fehler. Keine Hauptdatei, Route, Stimmen, Entscheidungen oder Programmdateien ändern. Kein Mac und keine separat abgerechnete KI-API. Wenn nichts zu bewerten ist, keine Dateien erstellen.";
 const NUDGE_URL = 'https://chatgpt.com/';
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
-const APP_VERSION = 37;
+const APP_VERSION = 38;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für KI-Assistent an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
+function legNeedsWork(L){
+  return !L||!Number.isFinite(L.km)||L.km<0||!Number.isFinite(L.h)||L.h<0||/neu$/.test(L.note||'');
+}
+function routeCandidate(doc,T,S){return chosenOf(S)||bestCands(doc,T,S).find(c=>!c.hardFail)||null;}
+function routeDataGaps(doc,T,S){
+  const C=routeCandidate(doc,T,S), gaps=[];
+  if(!C)gaps.push('Campingplatz fehlt');
+  if(!stationCoords(S,C))gaps.push('Kartenlage fehlt');
+  else if(C&&!validCoords([C.lat,C.lon]))gaps.push('Genaue Campingplatzlage fehlt');
+  if(C&&(!Number.isFinite(C.price)||C.price<0))gaps.push('Übernachtungspreis fehlt');
+  if(C&&candScore(doc,T,C)==null)gaps.push('Campingplatzbewertung fehlt');
+  if(legNeedsWork(S.legIn))gaps.push('Fahretappe neu zu berechnen');
+  return gaps;
+}
+function routeGapsHtml(doc,T,S){
+  const gaps=routeDataGaps(doc,T,S);
+  return gaps.length?'<div class="tiny" style="color:var(--warn)">'+gaps.map(g=>'⚠ '+esc(g)).join(' · ')+'</div>':'';
+}
+function initialPlanItem(op){
+  return {id:'in-plan-'+op.id,who:op.who,ts:op.ts,status:'neu',text:'Bitte einen vollständigen ersten Routenvorschlag für diese neu angelegte Reise erstellen. Reiseziel und Zeitraum aus den aktuellen Reisedaten, Stammprofil, Wohnmobil, Reisende und Hund berücksichtigen. Sinnvolle Reihenfolge, Campingplätze mit Quellen und GPS, Aufenthaltsdauer, Termine, Fahrstrecken und Fahrzeiten, Maut, Übernachtungskosten und Tour-Note vorbereiten. Unbekannte Angaben kennzeichnen; sinnvolle, ausführbare Routenoperationen als Alternative zur Entscheidung liefern. Keine Route direkt ändern.'};
+}
 function aiTodo(T) {
   const out = [];
   const lastNotC = cs => { const c = (cs || []).filter(Boolean); return c.length && c[c.length - 1].who !== 'C'; };
@@ -20,7 +41,10 @@ function aiTodo(T) {
     + (T.stations || []).reduce((a, s) => a + (s.candidates || []).filter(c => !c.dropped && lastNotC(c.comments)).length, 0);
   if (nCom) out.push(`${nCom} Rückfrage${nCom > 1 ? 'n' : ''}`);
   const nLeer = (T.stations || []).filter(s => !(s.candidates || []).some(c => !c.dropped)).length; if (nLeer) out.push(`${nLeer} ohne Platz`);
-  const nLeg = (T.stations || []).filter(s => s.legIn && /neu$/.test(s.legIn.note || '')).length + (T.homeLeg && /neu$/.test(T.homeLeg.note || '') ? 1 : 0); if (nLeg) out.push(`${nLeg} Etappe${nLeg > 1 ? 'n' : ''} neu rechnen`);
+  const gaps=(T.stations||[]).map(s=>routeDataGaps(view,T,s));
+  const nDetails=gaps.filter(g=>g.some(x=>x!=='Campingplatz fehlt'&&x!=='Fahretappe neu zu berechnen')).length;
+  if(nDetails)out.push(nDetails+' Ort'+(nDetails===1?'':'e')+' mit fehlenden Angaben');
+  const nLeg = (T.stations || []).filter(s => legNeedsWork(s.legIn)).length + ((T.stations||[]).length && legNeedsWork(T.homeLeg) ? 1 : 0); if (nLeg) out.push(`${nLeg} Etappe${nLeg > 1 ? 'n' : ''} neu rechnen`);
   return out;
 }
 const aiTodoAll = () => (view.order || []).some(i => view.trips[i] && aiTodo(view.trips[i]).length);
@@ -258,7 +282,7 @@ function pushHistory(T, op, title, lines) {
 }
 function applyOp(doc, op) {
   if (op.t === 'aiImport') { try { AiReviews.apply(doc, op.package); } catch (e) { /* Stale packages are never applied on conflict replay. */ } return; }
-  if (op.t === 'addTrip') { if (!doc.trips[op.id]) { doc.trips[op.id] = { name: op.name, period: op.period || '', start: op.start || '', inbox: [], reviews: [], stations: [], history: [], weights: {} }; doc.order.unshift(op.id); } return; }
+  if (op.t === 'addTrip') { if (!doc.trips[op.id]) { doc.trips[op.id] = { name: op.name, period: op.period || '', start: op.start || '', inbox: op.plan===true?[initialPlanItem(op)]:[], reviews: [], stations: [], history: [], weights: {} }; doc.order.unshift(op.id); } return; }
   if (op.t === 'setWeight' && !op.trip) { doc.profile.weights[op.key] = op.val; return; }
   if (op.t === 'setCritOff') { const c = doc.profile.criteria.find(x => x.k === op.key); if (c) { if (op.off) c.off = true; else delete c.off; } return; }
   if (op.t === 'setInfo') { doc.profile.info = op.info; return; }
@@ -318,7 +342,7 @@ function stationScore(doc, T, S) { const C = chosenOf(S); if (C) return candScor
 function bestCands(doc, T, S) { return (S.candidates || []).filter(c => !c.dropped).map(c => ({ c, s: candScore(doc, T, c) })).sort((a, b) => (b.s ?? -1) - (a.s ?? -1)).map(x => x.c); }
 function tourInfo(doc, T) {
   let n = 0, ns = 0, km = 0, h = 0, cost = 0, toll = 0, warn = 0, pendingLegs=0; const crit = {};
-  const addLeg=L=>{if(!L)return;if(/neu$/.test(L.note||'')){pendingLegs++;return;}km+=+L.km||0;h+=+L.h||0;toll+=+L.toll||0;if(L.warn)warn++;};
+  const addLeg=L=>{if(legNeedsWork(L)){pendingLegs++;return;}km+=+L.km||0;h+=+L.h||0;toll+=+L.toll||0;if(L.warn)warn++;};
   const W = weightsOf(doc, T);
   let date = T.start || null; const dates = {};
   T.stations.forEach(S => {
@@ -327,7 +351,7 @@ function tourInfo(doc, T) {
     addLeg(S.legIn);
     const C = chosenOf(S) || bestCands(doc, T, S)[0];
     const sc = candScore(doc, T, C);
-    if (sc != null) { ns += nights || 1; S._sc = sc; }
+    if (sc != null) { ns += nights || 1; S._sc = sc; } else delete S._sc;
     if (C && C.price) cost += C.price * nights;
     if (C && C.scores) Object.entries(C.scores).forEach(([k, s]) => { if ((W[k] || 0) > 0) { crit[k] = crit[k] || [0, 0]; crit[k][0] += s * (nights || 1); crit[k][1] += nights || 1; } });
   });
@@ -590,7 +614,7 @@ function vHome() {
       ${reviewReportHtml()}
       <div class="label">In Planung</div>
       ${cards || '<div class="card empty">Noch keine Reise in Planung.</div>'}
-      ${newTrip ? `<form class="card pad stack" data-act="newTrip"><label class="field">Name der Reise<input name="name" placeholder="z. B. Baltikum" autofocus></label><label class="field">Zeitraum, grob oder genau (optional)<input name="period" placeholder="z. B. Juni/Juli, ca. 6 Wochen"></label><label class="field">Erster Reisetag (optional)<input name="start" type="date"></label><div class="row"><button class="primary" style="flex:1">Anlegen</button><button type="button" class="secondary" data-act="newTripCancel">Abbrechen</button></div></form>`
+      ${newTrip ? `<form class="card pad stack" data-act="newTrip"><label class="field">Name der Reise<input name="name" placeholder="z. B. Baltikum" autofocus></label><label class="field">Zeitraum, grob oder genau (optional)<input name="period" placeholder="z. B. Juni/Juli, ca. 6 Wochen"></label><label class="field">Erster Reisetag (optional)<input name="start" type="date"></label><div class="tiny muted">Beim Anlegen wird automatisch ein Auftrag für einen ersten Routenvorschlag abgelegt. Keine automatische kostenpflichtige API-Abfrage.</div><div class="row"><button class="primary" style="flex:1">Anlegen</button><button type="button" class="secondary" data-act="newTripCancel">Abbrechen</button></div></form>`
         : `<button class="dash" data-act="newTripOpen">+ Neue Reise planen</button>`}
       <div class="label">Grundlagen</div>
       <a class="card pad row" href="#/profil" style="text-decoration:none;color:inherit"><span class="iconbtn" style="border:0;background:var(--accent-soft)">${I.van}</span><span style="flex:1"><span class="b" style="display:block">Stammprofil</span><span class="small muted">${esc([...(view.profile.info || []).map(x => x.title), 'Gewichte'].join(' · '))}</span></span>${I.chev}</a>
@@ -766,7 +790,7 @@ function vEingabe(id) {
     ${apiReportHtml(id)}
     <button class="secondary" data-act="aiImport" style="min-height:48px" ${importingReviews?'disabled':''}>Neue Bewertungen übernehmen</button>
     ${reviewReportHtml()}
-    <div class="tiny muted" style="text-align:center">Die Route bleibt unverändert, bis ihr eine Alternative entscheidet.</div>
+    <div class="tiny muted" style="text-align:center">Die Route bleibt unverändert, bis ihr eine Alternative entscheidet. Fehlende Angaben werden für die manuelle oder tägliche ChatGPT-Prüfung automatisch erkannt.</div>
   </main>${tabs(id, 'eingabe')}</div>`;
 }
 const verdictPill = v => v === 'lohnt' ? '<span class="pill p-ok">lohnt sich</span>' : v === 'knapp' ? '<span class="pill p-warn">knapp</span>' : v === 'nein' ? '<span class="pill p-bad">lohnt nicht</span>' : v ? `<span class="pill p-grey">${esc(v)}</span>` : '';
@@ -901,6 +925,7 @@ function vRoute(id) {
     return (compact ? '' : leg) + `<div class="stop ${ort === 'optional' ? 'opt' : ''}"><div class="rail"><i class="${st === 'fest' ? 'fest' : ''}"></i></div><a class="card" href="#/r/${id}/station/${S.id}">
       <div class="between"><span class="b">${esc(S.name)}</span><span class="row" style="gap:6px">${S._sc != null ? `<b style="color:var(--accent)">${num1(S._sc)}</b>` : ''}${pill}</span></div>
       <div class="small muted">${d ? (S.nights > 1 ? `${dShort(d.from)}–${dShort(d.to)}` : dShort(d.from)) + ' · ' : ''}${S.nights} ${S.nights === 1 ? 'Nacht' : 'N.'}${compact ? '' : ' · ' + esc(place)}</div>
+      ${routeGapsHtml(view,T,S)}
       ${tags ? `<div class="row" style="gap:5px;flex-wrap:wrap">${tags}</div>` : ''}</a></div>`;
   }).join('');
   const H = homeOf(view, T);
@@ -912,7 +937,7 @@ function vRoute(id) {
     <div class="between" style="align-items:flex-end"><span class="b">${esc(T.name)}</span>${ti.note != null ? `<span class="small muted">Tour-Note <b style="color:var(--accent);font-size:18px">${num1(ti.note)}</b></span>` : ''}</div>
     ${reason}
     <div class="chips">${chips}</div>
-    ${ti.pendingLegs?'<div class="tiny muted">⚠ '+ti.pendingLegs+' Etappe(n) neu zu berechnen. Kilometer, Fahrzeit und Maut sind noch unvollständig.</div>':''}
+    ${ti.pendingLegs?'<div class="tiny muted">⚠ '+ti.pendingLegs+' Etappe(n) neu zu berechnen. Kilometer, Fahrzeit und Maut sind noch unvollständig.'+(T.stations.length&&legNeedsWork(T.homeLeg)?' Rückfahrt offen.':'')+'</div>':''}
     ${T.stations.some(S=>!stationCoords(S,chosenOf(S)||bestCands(view,T,S)[0]))?'<div class="tiny muted">⚠ Kartenlage fehlt für: '+esc(T.stations.filter(S=>!stationCoords(S,chosenOf(S)||bestCands(view,T,S)[0])).map(S=>S.name).join(', '))+'. In der Station unter Position und Kartenlage ergänzen.</div>':''}
     <div id="map" class="${mapBig ? 'big' : ''}"></div>
     <div class="between"><div class="seg" style="flex:1"><button class="${compact ? 'on' : ''}" data-act="mode" data-m="kompakt">Kompakt</button><button class="${compact ? '' : 'on'}" data-act="mode" data-m="aus">Ausführlich</button></div><button class="secondary round" data-act="mapBig" style="margin-left:8px">${mapBig ? 'Karte klein' : 'Karte groß'}</button></div>
@@ -966,6 +991,7 @@ function vStation(id, sid) {
       <div class="tiny muted">${(S.ort || 'offen') === 'ok' ? 'Bestätigt: KI-Assistent schlägt diesen Ort nicht mehr zum Streichen vor.' : (S.ort === 'optional') ? 'Optional: bleibt in der Route, kann bei Zeitmangel entfallen.' : 'Offen: Vorschlag, noch nicht entschieden.'}</div>
       <div class="between"><span class="small">Position in der Route · ${T.stations.indexOf(S)+1}/${T.stations.length}</span><div class="row" style="gap:4px">${stationMoveButtons(T,S)}</div></div>
       <button class="secondary danger" data-act="delStation" style="min-height:40px">Ort aus der Route entfernen</button></div>
+    ${routeDataGaps(view,T,S).length?`<div class="card pad stack"><b>Offene Angaben für den KI-Assistenten</b>${routeGapsHtml(view,T,S)}</div>`:''}
     ${stationPlacementHtml(T,S)}
     ${S.note ? `<div class="card pad small" style="white-space:pre-wrap">${esc(S.note)}</div>` : ''}
     ${cands.map((c, i) => ccard(c, i === 0)).join('') || '<div class="card empty">Noch keine Kandidaten.</div>'}
@@ -1201,7 +1227,7 @@ document.addEventListener('submit', async e => {
   const r = route(), id = r.id;
   if (act === 'code') { const code = f.querySelector('input').value; if (!code.trim()) return; try { await finishLogin(code); toast('Mit Dropbox verbunden'); location.hash = '#/'; render(); await sync(true); } catch (err) { toast('Anmeldung fehlgeschlagen: ' + err.message); } }
   else if (act === 'apiKey') { const field=f.querySelector('input'),key=field.value.trim(); if(!/^[a-f0-9]{64}$/i.test(key))return toast('Bitte den 64-stelligen WoMo-Zugang eingeben'); lsSet('womoApiToken',key); field.value=''; apiUsage=null; render(); await apiReadUsage(); }
-  else if (act === 'newTrip') { const name = f.name.value.trim(); if (!name) return; const nid = 't-' + uid(); newTrip = false; commit({ t: 'addTrip', id: nid, name, period: f.period.value.trim(), start: f.start.value || '' }); location.hash = `#/r/${nid}/eingabe`; }
+  else if (act === 'newTrip') { const name = f.name.value.trim(); if (!name) return; const nid = 't-' + uid(); newTrip = false; commit({ t: 'addTrip', id: nid, name, period: f.period.value.trim(), start: f.start.value || '', plan:true }); location.hash = `#/r/${nid}/eingabe`; toast('Reise angelegt – Routenvorschlag in Auftrag gegeben'); }
   else if (act === 'stationPlacement') {
     const raw=f.elements.coords.value.trim(),coords=raw?parseCoords(raw):null;
     if(raw&&!coords)return toast('Bitte GPS als Breitengrad, Längengrad eingeben');
