@@ -84,6 +84,21 @@ const AiReviews = (function reviewTools(){
     for(const k of ["fit","noteBefore","noteAfter"])if(R[k]!=null&&!num(R[k],0,10))fail("Note ungültig");
     options(T,R.options);
   }
+  function superseded(T,p){
+    // Only ignore stale packages if every explicitly linked task has already been fulfilled.
+    // Unlinked route/candidate suggestions cannot be classified as completed this way.
+    return p.reviews.every(e=>Array.isArray(e?.inbox)&&e.inbox.length>0&&e.inbox.every(id=>{
+      if(typeof id!=="string")return false;
+      const i=T.inbox.find(x=>x.id===id);
+      return i?.status==="bewertet"&&typeof i.review==="string"&&T.reviews.some(r=>r.id===i.review);
+    }))&&p.replies.every(r=>{
+      if(!r||typeof r.after!=="string")return false;
+      const target=r.review?T.reviews.find(x=>x.id===r.review):T.stations.find(s=>s.id===r.station)?.candidates?.find(c=>c.id===r.candidate);
+      const comments=target?.comments||[];
+      const i=comments.findIndex(c=>c.id===r.after&&["J","A"].includes(c.who));
+      return i>=0&&comments[i+1]?.who==="C";
+    });
+  }
   // Ein Paket ist eine einzige atomare, wiederholbare Operation. Keine Route wird importiert.
   function apply(doc,p){
     safe(p);
@@ -92,7 +107,10 @@ const AiReviews = (function reviewTools(){
     if(!own(doc.trips,p.trip))fail("Reise nicht vorhanden");
     const T=doc.trips[p.trip];
     if((T.aiImports||[]).includes(p.id))return "duplicate";
-    if(basis(doc,T)!==p.basis)fail("Route oder Kriterien geändert – bitte neu bewerten");
+    if(basis(doc,T)!==p.basis){
+      if(superseded(T,p))return "superseded";
+      fail("Route oder Kriterien geändert – bitte neu bewerten");
+    }
     const next=copy(T);
     for(const entry of p.reviews){
       only(entry,["inbox","review"]);
