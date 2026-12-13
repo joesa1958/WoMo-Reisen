@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
-const APP_VERSION = 28;
+const APP_VERSION = 29;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für KI-Assistent an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -313,7 +313,7 @@ function reviewReportHtml(){
   if(importingReviews)return '<div class="tiny muted" role="status">KI-Bewertungen werden geprüft …</div>';
   if(!r)return '<div class="tiny muted">Neue KI-Bewertungen werden beim Öffnen automatisch geprüft.</div>';
   const errors=r.errors||[];
-  const line=r.deferred?'Prüfung zurückgestellt – beim nächsten Öffnen erneut':r.fatal?'KI-Abgleich fehlgeschlagen':r.found+' Datei(en) · '+r.count+' übernommen · '+r.skipped+' bereits bekannt';
+  const line=r.deferred?'Prüfung zurückgestellt – beim nächsten Öffnen erneut':r.fatal?'KI-Abgleich fehlgeschlagen':r.found+' Datei(en) · '+r.count+' übernommen · '+r.skipped+' bereits bekannt'+(r.superseded?' · '+r.superseded+' anderweitig bearbeitet':'');
   return '<div class="card pad stack small" role="status"><b>KI-Abgleich · '+esc(fmtWhen(r.ts))+'</b><span>'+esc(line)+'</span>'
     +(errors.length?'<details><summary style="color:var(--warn)">'+errors.length+' nicht übernommen / Fehler – Details</summary>'+errors.map(e=>'<div class="tiny" style="overflow-wrap:anywhere">'+esc(e)+'</div>').join('')+'</details>':'')+'</div>';
 }
@@ -322,7 +322,7 @@ async function importReviews(manual=true){
   if(!connected()||!me()){if(manual)toast('Bitte zuerst mit Dropbox verbinden');return;}
   if(!manual&&editingInput())return;
   importingReviews=true;
-  let found=0,count=0,skipped=0,errors=[],fatal=false,deferred=false;
+  let found=0,count=0,skipped=0,superseded=0,errors=[],fatal=false,deferred=false;
   try{
     if(manual)toast('Dropbox und KI-Bewertungen werden aktualisiert …');
     if(!editingInput())render();
@@ -335,7 +335,9 @@ async function importReviews(manual=true){
         const remote=await dbxDownload(f.path_lower||f.path_display||f.id);
         if(!remote){errors.push(f.name+': Datei nicht mehr verfügbar');continue;}
         const p=remote.data,trial=clone(view);
-        if(AiReviews.apply(trial,p)==='duplicate'){skipped++;continue;}
+        const result=AiReviews.apply(trial,p);
+        if(result==='duplicate'){skipped++;continue;}
+        if(result==='superseded'){superseded++;continue;}
         if(!manual&&editingInput()){deferred=true;break;}
         commit({t:'aiImport',trip:p.trip,package:p});
         await sync(true);
@@ -347,11 +349,11 @@ async function importReviews(manual=true){
     }
   }catch(e){fatal=true;errors.push(dbxError(e));}
   finally{
-    reviewImportReport={ts:Date.now(),found,count,skipped,errors,fatal,deferred};
+    reviewImportReport={ts:Date.now(),found,count,skipped,superseded,errors,fatal,deferred};
     lsSet('reviewImportReport',reviewImportReport);
     importingReviews=false;
     if(!editingInput())render();else renderStatus();
-    if(manual||count)toast(fatal?'KI-Abgleich fehlgeschlagen – Details in der Eingabe':count+' Bewertungspaket(e) übernommen · '+skipped+' bereits bekannt');
+    if(manual||count)toast(fatal?'KI-Abgleich fehlgeschlagen – Details in der Eingabe':count+' Bewertungspaket(e) übernommen · '+skipped+' bereits bekannt'+(superseded?' · '+superseded+' anderweitig bearbeitet':''));
   }
 }
 function refreshReviews(manual=false){if(connected()&&me())return importReviews(manual);return sync(manual);}
