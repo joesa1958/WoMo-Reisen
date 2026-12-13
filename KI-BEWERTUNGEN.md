@@ -5,6 +5,9 @@
 ## Optionale API ab V33
 Die zusätzliche kostenpflichtige direkte API unterstützt offene Text- und verknüpfte Folgeaufträge. Die App akzeptiert zulässige Routenoperationslisten und validiert diese wie alle anderen Pakete; ihre Ausgabe durch Worker V2.2 ist noch im Livebetrieb zu prüfen. Normale Kommentar-Rückfragen, Anhänge und automatisch erkannte Platz-/Etappenaufgaben verbleiben vorerst bei den bisherigen Wegen. Kein automatischer kostenpflichtiger Aufruf. Details und Teststand: PROJEKTSTATUS.md.
 
+## Lokale Übernahme benannter Campingplatzalternativen (V36)
+Die App kann ältere Alternativen mit eindeutigem Campingplatznamen, Ort und zugehörigen Quellen auch ohne vorbereitete ops bei der menschlichen Entscheidung übernehmen. Vorhandener passender Ort/Platz wird verwendet, andernfalls neuer Ort vor genanntem Vergleichsort oder am Ende mit einer vorläufigen Nacht eingefügt. Keine Löschung anderer Orte, keine Buchung, keine erfundenen Daten, keine KI-Anfrage. Dies ersetzt nicht die Pflicht, für neue routenwirksame Alternativen vollständige strukturierte Operationen zu liefern.
+
 ## Grundkonzept
 Anne und Jörg recherchieren unabhängig und parallel mit beliebigen Quellen. Die KI prüft auf manuellen Anstoß oder durch die täglich eingerichtete ChatGPT-Aufgabe (aktuelle Testzeit siehe Projektstatus und tatsächlichen Aufgabenzeitplan). Kein separat abgerechneter KI-API-Aufruf und kein Mac. Die App ist die Entscheidungsinstanz: Keine Route wird durch die KI direkt verändert. Baltikum und Schweden sind alternative Testplanungen, nicht festgelegte Reiseziele. Auch die Auswahl zwischen alternativen Touren bleibt menschliche Entscheidung.
 
