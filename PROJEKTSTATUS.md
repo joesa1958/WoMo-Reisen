@@ -2,6 +2,12 @@
 
 Stand: 2026-12-13
 
+## V31 iPhone-Praxistest und V32 Diagnose – 13.12.2026
+- V31 auf dem iPhone sichtbar, Zugang und Verbrauchsabruf bestätigt. Kolberg-Test gegen 18:08: API-Anfrage und Kostenerfassung erfolgreich (4 Anfragen insgesamt, 0,0845 USD gerundet, keine Reservierung). Eingang blieb offen; Dropbox enthielt weiterhin nur sechs alte Pakete. Keine neue Bewertungsdatei gespeichert. Exakte Ablehnungsursache unbekannt, da V31 Fehlermeldung nur kurz anzeigt und die Antwort bei Fehlern nicht sichert.
+- Fünf alte Pakete einer gelöschten Testreise verursachen separate Importmeldungen. Dateien unverändert belassen.
+- V32 ergänzt persistenten lokalen API-Status, lokale Zwischensicherung neuer API-Antworten, erneute Importprüfung ohne KI-Anfrage, strikten Upload ohne automatische Umbenennung. Kein Abruf alter Antwort aus V31 möglich über die App. Keine neue kostenpflichtige Recherche im Rahmen dieser Änderung. Syntax geprüft; Veröffentlichung und Live-Praxistest offen. Nicht mit erneutem Kolberg-Auftrag beginnen, bevor V32 und nächster Test abgestimmt sind.
+- V31 Referenzcommit: 33e470692962aea199ea646392985157331f0d8d.
+
 ## API-Infrastruktur – 13.12.2026
 
 - Bestehender Cloudflare Worker `gutessen-api` erweitert, V2.2 aktiv; D1 `app-api-usage`, Binding `API_USAGE_DB`, separater WoMo-Zugang als Secret. Nach Schlüsselwechsel neuer Zugang erfolgreich geprüft; Ablehnung des alten Schlüssels nicht separat getestet.
