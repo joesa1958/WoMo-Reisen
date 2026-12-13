@@ -6,7 +6,7 @@ Stand: 2026-12-13
 
 - V32 veröffentlicht und auf dem iPhone bestätigt: direkter API-Auftrag, Kostenbestätigung, Recherche, validiertes separates Dropbox-Paket und automatischer Import erfolgreich. Neues Paket durch Dropbox-Verzeichnisabfrage zusätzlich bestätigt. Offene API-Texteingänge danach 0, neue Bewertung sichtbar, keine Kostenreservierung offen. Kein erneuter Test nötig.
 - Worker-Kostenschätzung insgesamt gerundet 0,1567 USD bei fünf Anfragen (einschließlich zwei abgelehnter Testanfragen); vorläufiges Budget 4 USD. Letzte erfolgreiche Anfrage rund 0,0722 USD. Rechnungsabgleich noch offen.
-- Fünf alte Pakete einer gelöschten Testreise verursachen weiterhin Meldungen; getrennt behandeln. Keine Dateien löschen ohne Abstimmung. Inhaltliche Prüfung der neuen Bewertung und Test auf zweitem iPhone noch offen.
+- Fünf alte Pakete einer gelöschten Testreise verursachen weiterhin Meldungen; getrennt behandeln. Keine Dateien löschen ohne Abstimmung. Inhaltliche Sichtprüfung der neuen Bewertung auf dem ersten iPhone um 18:18 erfolgt: differenzierte Recherche, individuelle Kriterien einschließlich deaktivierter bzw. nullgewichteter Kriterien und bestehender Route berücksichtigt, Unsicherheiten gekennzeichnet, acht verlinkte Quellen, Alternativen und Empfehlung vollständig dargestellt. Quellen nicht einzeln extern verifiziert. Verbesserungspotenzial: bekannte Reiseparameter möglichst vollständig und datensparsam übergeben (Anzahl Reisender wurde erneut erfragt); Empfehlungen ohne Routenoperationen ausdrücklich als reine Bewertung behandeln. Test auf zweitem iPhone noch offen.
 - V32 Referenzcommit: `4cbebb4d8050057e84da9d11548a19c8c77be510`. Keine Programmänderung im Zuge dieser Dokumentation.
 
 ## V31 iPhone-Praxistest und V32 Diagnose – 13.12.2026
