@@ -7,7 +7,7 @@ Stand: 2026-12-13
 - Bestehender Cloudflare Worker `gutessen-api` erweitert, V2.2 aktiv; D1 `app-api-usage`, Binding `API_USAGE_DB`, separater WoMo-Zugang als Secret. Nach Schlüsselwechsel neuer Zugang erfolgreich geprüft; Ablehnung des alten Schlüssels nicht separat getestet.
 - Authentifizierter Verbrauchsendpunkt und leere Anfrage erfolgreich getestet. Zwei HTTP-400-Testanfragen (Websuche mit JSON-Modus) nach Korrektur ohne erfasste Kosten; Reservierungen gezielt freigegeben. Eine erfolgreiche Webrecherche: 13.008 Input-, 696 Output-Token, eine Suche, Worker-Kostenschätzung 0,026488 USD, keine offene Reservierung. Vorläufiges serverseitiges Monatsbudget 4 USD; Abgleich mit Rechnung und reale Budgetgrenze offen. GutEssen-Fototest nach Worker-Update offen.
 - V31 API-Pilot: optionaler zusätzlicher Knopf für maximal zehn offene Texteingänge der ausgewählten Reise (keine Anhänge, Gegenvorschläge, Rückfragen, Platz-/Etappenaufträge oder Routenoperationen); bisherige Wege bleiben unverändert. Zugang lokal pro Gerät, Kostenanzeige per Abruf. Paketformat wird clientseitig normalisiert, gegen tatsächliche Eingänge und bestehenden AiReviews-Validator geprüft, separat in Dropbox gespeichert und über vorhandenen Import übernommen. Kein Upload bei erkennbar geänderter Basis oder Eingang. Gleichzeitige Auslösung auf zwei Geräten kann weiterhin doppelte Recherchekosten verursachen; bestehende Importprüfung verhindert doppelte Übernahme.
-- V31: neun isolierte Prüfungen der Normalisierung/Filterung in der Entwicklungsumgebung erfolgreich. Vollständiger Browser-, Dropbox- und iPhone-Test sowie Veröffentlichung noch offen. Keine realen Reiseinhalte oder Zugangsdaten im Repo.
+- V31: neun isolierte Prüfungen der Normalisierung/Filterung in der Entwicklungsumgebung erfolgreich. Zusätzlich JavaScript-Syntax von app.js und ai-reviews.js geprüft; sechs simulierte Integrationsfälle mit unverändertem AiReviews-Validator bestanden (Erfolg, falsche ID, geänderter Eingang, leer, abgebrochen, fehlender Zugang). Kein echter API-Aufruf in diesen Tests. Browser-, echte Dropbox- und iPhone-Tests sowie GitHub-Pages-Veröffentlichungsnachweis noch offen. Keine realen Reiseinhalte oder Zugangsdaten im Repo.
 - Täglicher Auslöser laut Nutzervereinbarung jetzt 16:00 Uhr (Europe/Berlin), tatsächlichen Aufgabenzeitplan bei Bedarf prüfen.
 
 ## Aktueller Arbeitsstand
@@ -55,7 +55,7 @@ Stand: 2026-12-13
 
 - Weitere Testfälle einschließlich echter Routenoperationen, mehrerer aufeinanderfolgender Gegenvorschläge und Abgleich zwischen beiden iPhones.
 - Manuelle Auslösung und zeitgesteuerte Auslösung getrennt testen.
-- Regulären Zeitplan erst nach erfolgreicher Testphase wieder festlegen.
+- Täglichen Auslöser 16:00 Uhr unverändert lassen; tatsächlichen Zeitplan bei Bedarf prüfen.
 - Keine unnötigen neuen Bewertungsdateien für bereits bearbeitete Anliegen.
 
 ## Verbindliche Arbeitsweise für Chat und Work
