@@ -2,6 +2,12 @@
 
 Stand: 2026-12-13
 
+## V33 – selektive Aktualitätsprüfung und API-Folgeaufträge (13.12.2026)
+- Ziel: funktionale Gleichwertigkeit aller drei Auslöser. V33 beseitigt die pauschale Entscheidungssperre für ausgewählte Alternativen ohne Routenoperationen: sichtbarer Hinweis auf geänderte Basis, Bestätigung vor Entscheidung, keine Routenänderung. Gilt auch für bereits importierte Bewertungen. Routenoperationen behalten vorerst vollständige Basisprüfung und vorhandenen Validator; selektive Prüfung einzelner Routenabhängigkeiten noch offen.
+- API akzeptiert verknüpfte offene Textaufträge (erneute Bewertung, Gegenvorschlag, Antwort/Ergänzung zur Bewertung) und übermittelt die frühere Bewertung mit. Neue separate Eingabemöglichkeit im Prüfbericht; kein automatischer kostenpflichtiger Auftrag. Verknüpfte neue Bewertung ersetzt alte im vorhandenen Importverfahren. Normale Kommentar-Rückfragen, Anhänge sowie automatisch erzeugte Platz-/Etappenaufgaben bleiben vorerst bei bisherigen Wegen.
+- API-Client übernimmt zulässige Routenoperationslisten statt sie pauschal abzulehnen. Bestehende Paket-/Stationsprüfung vor Upload und Entscheidung, keine unmittelbare Änderung der Route. Worker V2.2 unverändert; tatsächliche Ausgabe von Folgeaufträgen und Routenoperationen im Livebetrieb noch nicht bestätigt. Keine Annahme voller Gleichwertigkeit.
+- Neun isolierte Prüfungen (Aktualität, Schutz bestätigter Stationen, Folgeauftrag, Import ohne Routenänderung) und Syntaxprüfung erfolgreich; Veröffentlichung/iPhone-Test offen. Kein kostenpflichtiger API-Aufruf, keine Änderungen an privaten Reisedaten. V32 bleibt bestätigte Rückfallversion.
+
 ## V32 – erfolgreicher iPhone-Praxistest am 13.12.2026, 18:15 Uhr
 
 - V32 veröffentlicht und auf dem iPhone bestätigt: direkter API-Auftrag, Kostenbestätigung, Recherche, validiertes separates Dropbox-Paket und automatischer Import erfolgreich. Neues Paket durch Dropbox-Verzeichnisabfrage zusätzlich bestätigt. Offene API-Texteingänge danach 0, neue Bewertung sichtbar, keine Kostenreservierung offen. Kein erneuter Test nötig.
@@ -26,7 +32,7 @@ Stand: 2026-12-13
 
 ## Aktueller Arbeitsstand
 
-- **V32** ist der aktuelle veröffentlichte und auf dem ersten iPhone für die direkte API-Textbewertung bestätigte Stand. V30 und V31 sind historische Referenzen.
+- **V33** implementiert, technische Prüfungen bestanden, Live-Test offen. **V32** bleibt der letzte auf dem ersten iPhone bestätigte Stand. V30 und V31 sind historische Referenzen.
 
 - **V30 (bisheriger Referenzstand):** Programmänderungen auf GitHub gespeichert; Syntax, kopierter Auftrag und Cache-Versionsnummer geprüft. Veröffentlichung und iPhone-Test noch offen.
 - Referenzcommit V30: `7b3ac873dd546994eccff2bab8bb3c3b7440b619`.
