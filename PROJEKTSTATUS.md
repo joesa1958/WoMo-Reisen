@@ -2,7 +2,14 @@
 
 Stand: 2026-12-13
 
-## Aktueller freigegebener Arbeitsstand
+## Aktueller Arbeitsstand
+
+- **V30:** Programmänderungen auf GitHub gespeichert; Syntax, kopierter Auftrag und Cache-Versionsnummer geprüft. Veröffentlichung und iPhone-Test noch offen.
+- Referenzcommit V30: `7b3ac873dd546994eccff2bab8bb3c3b7440b619`.
+- Änderung: „ChatGPT anstoßen“ kopiert einen eigenständigen Bewertungsauftrag mit Projektname, Repository, Projektstatus, Versionsprüfung, Arbeitsanweisungen und Dropbox-Datenquelle. Ein neuer Chat kann sich selbst einlesen. Einfügen und Senden bleiben manuell; die Projektwahl wird nicht erzwungen.
+- Keine Reisedaten, Bewertungslogik oder Automatik-Zeitplanung geändert.
+
+## Letzter auf dem iPhone bestätigter Arbeitsstand
 
 - App-Version: **29** (GitHub `main`, `version.json` und `app.js` stimmen überein).
 - Referenzcommit der Anwendung: `a78a7edf58f8aa605b9b8be1b23e9969736be0cc`.
@@ -30,10 +37,13 @@ Stand: 2026-12-13
 | V24 | Validiertes Format für getrennte KI-Bewertungspakete |
 | V25 | Automatische Übernahme beim Öffnen, Neu-Kennzeichnung und sichtbarer Importstatus |
 | V26 | Entscheidungssperre bei Gegenvorschlägen; ersetzte Bewertungen bleiben als Historie erhalten |
-| V29 | Aktueller veröffentlichter und auf dem iPhone bestätigter Arbeitsstand; weitere Korrekturen sind im Git-Verlauf nachvollziehbar |
+| V29 | Letzter auf dem iPhone bestätigter Arbeitsstand; weitere Korrekturen sind im Git-Verlauf nachvollziehbar |
+| V30 | Eigenständiger manueller ChatGPT-Auftrag; technische Prüfung erfolgreich, Veröffentlichung und Praxistest offen |
 | 2026-12-13, 12:00 | Zeitgesteuerter Testlauf ausgeführt; neues Bewertungspaket um 12:04 Uhr nachweislich in Dropbox gespeichert; anschließender App-Test vom Nutzer bestätigt |
 
 ## Offene Prüfungen
+
+- V30: Veröffentlichung prüfen; auf dem iPhone neuen Auftrag über „ChatGPT anstoßen“ kopieren, einfügen und auf eigenständiges Einlesen prüfen.
 
 - Weitere Testfälle einschließlich echter Routenoperationen, mehrerer aufeinanderfolgender Gegenvorschläge und Abgleich zwischen beiden iPhones.
 - Manuelle Auslösung und zeitgesteuerte Auslösung getrennt testen.
