@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
-const APP_VERSION = 38;
+const APP_VERSION = 39;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für KI-Assistent an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -32,6 +32,20 @@ function routeGapsHtml(doc,T,S){
 }
 function initialPlanItem(op){
   return {id:'in-plan-'+op.id,who:op.who,ts:op.ts,status:'neu',text:'Bitte einen vollständigen ersten Routenvorschlag für diese neu angelegte Reise erstellen. Reiseziel und Zeitraum aus den aktuellen Reisedaten, Stammprofil, Wohnmobil, Reisende und Hund berücksichtigen. Sinnvolle Reihenfolge, Campingplätze mit Quellen und GPS, Aufenthaltsdauer, Termine, Fahrstrecken und Fahrzeiten, Maut, Übernachtungskosten und Tour-Note vorbereiten. Unbekannte Angaben kennzeichnen; sinnvolle, ausführbare Routenoperationen als Alternative zur Entscheidung liefern. Keine Route direkt ändern.'};
+}
+function needsInitialPlan(T){
+  return !!T&&!T.initialPlanRequested&&['inbox','stations','reviews','history'].every(k=>Array.isArray(T[k])&&!T[k].length);
+}
+function enqueueInitialPlanRepairs(){
+  const who=me();if(!who)return 0;
+  let n=0;const d=computeView();
+  for(const id of d.order||[]){
+    if(needsInitialPlan(d.trips[id])){
+      store.pending.push({t:'repairInitialPlan',trip:id,id,who,ts:Date.now()});n++;
+    }
+  }
+  if(n)persist();
+  return n;
 }
 function aiTodo(T) {
   const out = [];
@@ -282,19 +296,20 @@ function pushHistory(T, op, title, lines) {
 }
 function applyOp(doc, op) {
   if (op.t === 'aiImport') { try { AiReviews.apply(doc, op.package); } catch (e) { /* Stale packages are never applied on conflict replay. */ } return; }
-  if (op.t === 'addTrip') { if (!doc.trips[op.id]) { doc.trips[op.id] = { name: op.name, period: op.period || '', start: op.start || '', inbox: op.plan===true?[initialPlanItem(op)]:[], reviews: [], stations: [], history: [], weights: {} }; doc.order.unshift(op.id); } return; }
+  if (op.t === 'addTrip') { if (!doc.trips[op.id]) { doc.trips[op.id] = { name: op.name, period: op.period || '', start: op.start || '', inbox: op.plan===true?[initialPlanItem(op)]:[], ...(op.plan===true?{initialPlanRequested:true}:{}), reviews: [], stations: [], history: [], weights: {} }; doc.order.unshift(op.id); } return; }
   if (op.t === 'setWeight' && !op.trip) { doc.profile.weights[op.key] = op.val; return; }
   if (op.t === 'setCritOff') { const c = doc.profile.criteria.find(x => x.k === op.key); if (c) { if (op.off) c.off = true; else delete c.off; } return; }
   if (op.t === 'setInfo') { doc.profile.info = op.info; return; }
   const T = doc.trips[op.trip]; if (!T) return;
   switch (op.t) {
+    case 'repairInitialPlan': { if(needsInitialPlan(T)){T.inbox.push(initialPlanItem({...op,id:op.trip}));T.initialPlanRequested=true;} return; }
     case 'setTrip': Object.assign(T, op.patch); return;
     case 'delTrip': delete doc.trips[op.trip]; doc.order = doc.order.filter(x => x !== op.trip); return;
     case 'setWeight': T.weights[op.key] = op.val; return;
     case 'resetWeight': delete T.weights[op.key]; return;
     case 'setCrit': T.crit = T.crit || {}; if (op.on == null) delete T.crit[op.key]; else T.crit[op.key] = !!op.on; return;
     case 'addInbox': if (!T.inbox.some(x => x.id === op.item.id)) T.inbox.unshift(op.item); return;
-    case 'delInbox': T.inbox = T.inbox.filter(x => x.id !== op.id); return;
+    case 'delInbox': if(T.inbox.some(x=>x.id===op.id&&x.id==='in-plan-'+op.trip))T.initialPlanRequested=true; T.inbox = T.inbox.filter(x => x.id !== op.id); return;
     case 'vote': { const R = T.reviews.find(x => x.id === op.r); if (R && reviewState(T,R)==='open') { R.votes = R.votes || {}; R.votes[op.who] = op.k; } return; }
     case 'decide': {
       const R = T.reviews.find(x => x.id === op.r); if (!R || reviewState(T,R)!=='open') return;
@@ -528,13 +543,14 @@ async function sync(manual) {
           const remote = await dbxDownload();
           if (remote) { if (remote.rev !== store.rev) { store.base = ensure(remote.data); store.rev = remote.rev; } }
           else { const up = await dbxUpload(computeView(), null); if (up.conflict) continue; store.base = computeView(); store.rev = up.rev; }
+          if(enqueueInitialPlanRepairs())continue;
           break;
         }
         const up = await dbxUpload(computeView(), store.rev);
         if (up.conflict) { const remote = await dbxDownload(); if (remote) { store.base = ensure(remote.data); store.rev = remote.rev; } else store.rev = null; continue; }
         store.base = clone(store.base); store.pending.slice(0, sent).forEach(op => applyOp(store.base, op));
         store.pending = store.pending.slice(sent); store.rev = up.rev;
-        if (!store.pending.length) break;
+        if (!store.pending.length && !enqueueInitialPlanRepairs()) break;
       }
       store.lastSync = Date.now(); store.status = 'ok'; store.error = '';
     } catch (e) {
