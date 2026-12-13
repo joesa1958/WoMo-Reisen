@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
-const APP_VERSION = 30;
+const APP_VERSION = 31;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für KI-Assistent an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -485,6 +485,109 @@ function vHome() {
       <a class="foot" href="#/einstellungen" data-status></a>
     </main></div>`;
 }
+
+/* ---------- Direkte API-Bewertung (V31, Text-Pilot) ---------- */
+const WOMO_API='https://gutessen-api.blue-poetry-1592.workers.dev';
+let apiBusy=false, apiUsage=null;
+function apiWork(T){
+  return (T?.inbox||[]).filter(x=>x.status==='neu'&&!x.file&&!x.re&&typeof x.text==='string'&&x.text.trim()).slice(0,10).map(x=>({id:x.id,text:x.text,who:x.who,ts:x.ts}));
+}
+function apiNormalize(result,trip,basis,work,now){
+  const assert=(ok,msg)=>{if(!ok)throw Error(msg)};
+  const str=x=>typeof x==='string';
+  const id=x=>str(x)&&/^[A-Za-z0-9_-]{1,100}$/.test(x)&&!['constructor','prototype','__proto__'].includes(x);
+  const number=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=10?x:null;
+  const text=(x,label)=>{assert(str(x)&&x.trim().length>0,label+' fehlt');return x};
+  const url=x=>{assert(str(x),'Quellenadresse fehlt');const m=x.match(/^\[[^\]\r\n]*\]\((https?:\/\/[^\s<>]+)\)$/i);const u=m?m[1]:x;assert(/^https?:\/\/[^\s<>"\[\]]+$/i.test(u),'Ungültige Quellenadresse');return u};
+  const p=result?.package;
+  assert(result?.status==='draft'&&p?.format==='womo-review-v1'&&id(p.id)&&p.id.startsWith('api-')&&p.id.length<=75&&p.trip===trip&&p.basis===basis,'Paket passt nicht zur Anfrage');
+  assert(Array.isArray(work)&&work.length>0&&work.every(x=>id(x.id)),'Auftrag ungültig');
+  const expected=new Set(work.map(x=>x.id)), seen=new Set();
+  assert(Array.isArray(p.reviews)&&p.reviews.length>0&&p.reviews.length<=work.length&&Array.isArray(p.replies)&&p.replies.length===0,'Bewertungen fehlen oder enthalten unerwartete Antworten');
+  const reviews=p.reviews.map((e,i)=>{
+    assert(Array.isArray(e?.inbox)&&e.inbox.length>0,'Eingangsbezug fehlt');
+    for(const x of e.inbox){assert(expected.has(x)&&!seen.has(x),'Unbekannter oder doppelter Eingang');seen.add(x)}
+    const r=e.review;
+    assert(r&&r.who==='C'&&['lohnt','knapp','nein'].includes(r.verdict),'Bewertung ungültig');
+    assert(Array.isArray(r.facts)&&r.facts.every(str)&&Array.isArray(r.sources)&&r.sources.length>0,'Fakten oder Quellen fehlen');
+    assert(Array.isArray(r.options)&&r.options.length>0&&r.options.length<=20,'Alternativen fehlen');
+    const facts=r.facts.slice();if(str(r.fit)&&r.fit.trim())facts.push('Eignung: '+r.fit);
+    const opts=r.options.map((o,j)=>{
+      assert(Array.isArray(o?.ops)&&o.ops.length===0,'Routenoperationen in dieser Version nicht erlaubt');
+      const rec=o.rec===true||(str(o.rec)&&/^(empfohlen|empfehlung)\b/i.test(o.rec.trim()));
+      return {k:String.fromCharCode(65+j),title:text(o.title,'Alternative'),effect:text(o.effect,'Auswirkung'),note:[str(o.note)?o.note:'',str(o.rec)?o.rec:''].filter(Boolean).join(' · '),rec,ops:[]};
+    });
+    const before=number(r.noteBefore),after=number(r.noteAfter);
+    return {inbox:e.inbox.slice(),review:{id:p.id+'-r'+i,title:text(r.title,'Titel'),who:'C',ts:now,verdict:r.verdict,fit:number(r.fit),rules:str(r.rules)?r.rules:'',noteBefore:before!==null&&after!==null?before:null,noteAfter:before!==null&&after!==null?after:null,cost:str(r.cost)?r.cost:null,summary:text(r.summary,'Zusammenfassung'),facts,recommendation:text(r.recommendation,'Empfehlung'),sources:r.sources.map(s=>({title:text(s?.title,'Quellentitel'),url:url(s.url)})),options:opts}};
+  });
+  assert(seen.size===expected.size,'Nicht alle Eingänge wurden bewertet');
+  return {format:'womo-review-v1',id:p.id,trip,basis,reviews,replies:[]};
+}
+function apiToken(){return lsGet('womoApiToken','');}
+function apiUsageHtml(){
+  const u=apiUsage;
+  if(!u)return '<div class="tiny muted">Kostenstand noch nicht abgerufen.</div>';
+  const dollars=n=>(n/1000000).toFixed(4).replace('.',',')+' USD';
+  return '<div class="small" role="status">'+esc(u.month)+' · '+dollars(u.cost_micros)+' / '+dollars(u.limit_micros)+' · '+u.requests+' Anfragen</div><div class="tiny muted">Reserviert: '+dollars(u.reserved_micros)+' · Worker-Schätzung, keine Rechnung.</div>';
+}
+async function apiCall(path,token,body){
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),110000);
+  try{
+    const opt={method:body?'POST':'GET',headers:{Authorization:'Bearer '+token},signal:ctl.signal,cache:'no-store'};
+    if(body){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body);}
+    const r=await fetch(WOMO_API+path,opt),j=await r.json();
+    if(!r.ok)throw Error(typeof j.error==='string'?j.error:'API HTTP '+r.status);
+    return j;
+  }finally{clearTimeout(timer);}
+}
+function apiSetUsage(u){
+  if(u&&/^\d{4}-\d{2}$/.test(u.month)&&u.currency==='USD'&&['cost_micros','limit_micros','reserved_micros','requests'].every(k=>Number.isSafeInteger(u[k])&&u[k]>=0))apiUsage=u;
+}
+async function apiReadUsage(){
+  if(!apiToken())return toast('Bitte den WoMo-Zugang in Einstellungen eintragen');
+  try{apiSetUsage(await apiCall('/womo-usage',apiToken()));render();}
+  catch(e){toast(e.name==='AbortError'?'API-Zeitlimit erreicht':e.message);}
+}
+function apiContext(d,T){
+  const p=d.profile||{};
+  return {profile:{criteria:p.criteria||[],weights:p.weights||{},info:(p.info||[]).filter(x=>/womo|wohnmobil|fahrzeug|hund/i.test(x.title||''))},
+    trip:{name:T.name,period:T.period,start:T.start,notes:T.notes,weights:T.weights,crit:T.crit,homeLeg:T.homeLeg,
+    stations:(T.stations||[]).map(s=>({id:s.id,name:s.name,nights:s.nights,ort:s.ort,status:s.status,chosen:s.chosen,lat:s.lat,lon:s.lon,cc:s.cc,legIn:s.legIn,note:s.note,tags:s.tags,
+    candidates:(s.candidates||[]).map(c=>({id:c.id,name:c.name,place:c.place,price:c.price,scores:c.scores,summary:c.summary,hardFail:c.hardFail,dropped:c.dropped}))}))}};
+}
+async function apiRun(id){
+  if(apiBusy||importingReviews)return toast('KI-Abgleich läuft bereits');
+  if(!connected()||!me())return toast('Bitte zuerst Dropbox verbinden');
+  const token=apiToken();if(!token){location.hash='#/einstellungen';return toast('Bitte den WoMo-Zugang einrichten');}
+  apiBusy=true;
+  try{
+    document.activeElement?.blur();render();
+    await importReviews(true);
+    if(store.status!=='ok'||store.pending.length||reviewImportReport?.fatal)throw Error('Dropbox-Abgleich nicht abgeschlossen');
+    const T=view.trips[id],work=apiWork(T);
+    if(!work.length)return toast('Keine offenen Texteingänge – keine KI-Kosten');
+    const basis=AiReviews.basis(view,T),context=apiContext(view,T);
+    if(!confirm(work.length+' Texteingang/-eingänge jetzt kostenpflichtig mit OpenAI bewerten? Relevante Reise- und Profilinformationen werden über den geschützten Worker übertragen. Anhänge, Rückfragen und Routenoperationen bleiben beim bisherigen ChatGPT-Weg.'))return;
+    if(new TextEncoder().encode(JSON.stringify({trip:id,work,context})).length>60000)throw Error('Auftrag zu groß – bitte bisherigen ChatGPT-Weg nutzen');
+    toast('API recherchiert …');
+    const result=await apiCall('/womo-review',token,{trip:id,basis,work,context});
+    apiSetUsage(result.usage);
+    if(result.status==='nothing_to_do')return toast('Keine Bewertung notwendig');
+    const p=apiNormalize(result,id,basis,work,Date.now());
+    await sync(true);
+    const fresh=view.trips[id];
+    if(store.status!=='ok'||store.pending.length||!fresh||AiReviews.basis(view,fresh)!==basis||work.some(x=>{const y=fresh.inbox.find(z=>z.id===x.id);return !y||y.status!=='neu'||y.text!==x.text||y.ts!==x.ts||y.who!==x.who||y.file||y.re;}))throw Error('Eingang oder Reise inzwischen geändert – Ergebnis nicht übernommen');
+    if(AiReviews.apply(clone(view),p)!=='applied')throw Error('Bewertung nicht mehr aktuell');
+    const path='/womo-bewertung-'+p.id+'.json';
+    const uploaded=await dbxPutFile(path,new Blob([JSON.stringify(p)],{type:'application/octet-stream'}));
+    if(uploaded.name!=='womo-bewertung-'+p.id+'.json')throw Error('Bewertungsdatei konnte nicht eindeutig gespeichert werden');
+    await importReviews(true);
+    if(store.base.trips[id]?.aiImports?.includes(p.id))toast('API-Bewertung übernommen');
+    else toast('Paket in Dropbox gespeichert – Importstatus prüfen');
+  }catch(e){toast(e.name==='AbortError'?'API-Zeitlimit – Kostenstand prüfen, nicht sofort wiederholen':e.message+' – Kostenstand prüfen');}
+  finally{apiBusy=false;if(!editingInput())render();}
+}
+
 function vEingabe(id) {
   const T = view.trips[id];
   const list = T.inbox.slice(0, 30).map(x => `<div class="entry">${av(x.who)}<span class="txt">${esc(x.text)}${x.file ? `<br><span class="tiny muted">${/\.(jpe?g|png|heic|gif|webp)$/i.test(x.file) ? '🖼' : '📎'} ${esc(x.file.split('/').pop().replace(/^\d+-/, ''))}</span>` : ''}<br><span class="tiny muted">${esc(PEOPLE[x.who] || '')} · ${fmtWhen(x.ts)}</span></span>
@@ -503,6 +606,9 @@ function vEingabe(id) {
       ${list || '<div class="empty">Noch nichts abgelegt.</div>'}</div>
     ${todo.length || anyTodo ? `<a class="secondary" href="${NUDGE_URL}" target="_blank" rel="noopener" data-act="nudge" style="min-height:48px">ChatGPT anstoßen${todo.length ? ` (${esc(todo.join(' · '))})` : ''}</a>` : '<span class="secondary off" aria-disabled="true" style="min-height:48px">ChatGPT anstoßen</span>'}
     <div class="tiny muted" style="text-align:center">Optional sofort: ChatGPT öffnen, den kopierten Auftrag einfügen und senden. Der Auftrag enthält das Projekt und die aktuellen Arbeitsanweisungen; auch ein neuer Chat kann sich einlesen. Ansonsten läuft die KI-Prüfung täglich; fertige Pakete werden beim Öffnen automatisch übernommen.</div>
+    <button class="secondary" data-act="apiRun" style="min-height:48px" ${apiBusy||importingReviews||!apiWork(T).length?'disabled':''}>${apiBusy?'API recherchiert …':'API-Bewertung starten ('+apiWork(T).length+')'}</button>
+    <div class="tiny muted" style="text-align:center">Optional kostenpflichtig · nur offene Texteingänge dieser Reise · keine Routenoperationen. ${apiToken()?'':'Zugang in Einstellungen hinterlegen.'}</div>
+    ${apiUsageHtml()}
     <button class="secondary" data-act="aiImport" style="min-height:48px" ${importingReviews?'disabled':''}>Neue Bewertungen übernehmen</button>
     ${reviewReportHtml()}
     <div class="tiny muted" style="text-align:center">Die Route bleibt unverändert, bis ihr eine Alternative entscheidet.</div>
@@ -724,6 +830,11 @@ function vSettings() {
         ${pendingCode || isStandalone() ? `<form data-act="code" class="field pad"><label for="code">Code von Dropbox:</label><input id="code" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="secondary" style="margin-top:6px">Code bestätigen</button></form>` : ''}`}
     </div>
     ${store.error && conn ? `<p class="tiny muted">Letzter Fehler: ${esc(store.error)}</p>` : ''}
+    <div class="label">WoMo-API (optional)</div>
+    <div class="card pad stack"><div class="para small">${apiToken()?'Zugang auf diesem Gerät gespeichert.':'Einmal den separaten 64-stelligen WoMo-Zugang aus „Passwörter“ eintragen. Nicht den OpenAI-Schlüssel.'} Die API ist kostenpflichtig. Der OpenAI-Schlüssel bleibt im Worker.</div>
+      <form class="field stack" data-act="apiKey"><label for="womoApiKey">WoMo-Zugang</label><input id="womoApiKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="secondary">Zugang speichern</button></form>
+      <div class="btnrow"><button class="secondary" data-act="apiUsage">Kosten abrufen</button><button class="secondary danger" data-act="apiClear">Zugang löschen</button></div>
+      ${apiUsageHtml()}</div>
     <div class="label">Sicherung</div>
     <div class="card"><div class="para">Die ganze Planung als Datei sichern. Dropbox hebt außerdem frühere Versionen der Datei auf.</div><div class="btnrow"><button class="secondary" data-act="export">Exportieren</button></div></div>
     <div class="tiny muted" style="text-align:center">WoMo-Reisen · Version ${APP_VERSION}</div>
@@ -803,6 +914,9 @@ document.addEventListener('click', async e => {
   switch (act) {
     case 'login': if (!rememberLogin(!isStandalone())) { e.preventDefault(); toast('Einen Moment – bitte nochmal tippen'); } break;
     case 'nudge': try { navigator.clipboard.writeText(NUDGE_TXT).catch(() => {}); } catch (err) {} break;
+    case 'apiRun': await apiRun(id); break;
+    case 'apiUsage': await apiReadUsage(); break;
+    case 'apiClear': lsDel('womoApiToken'); apiUsage=null; render(); break;
     case 'aiImport': await importReviews(); break;
     case 'aiRecheck': { const R=view.trips[id]?.reviews.find(x=>x.id===el.dataset.r); if(!R||reviewState(view.trips[id],R)!=='open')break; commit({t:'addInbox',trip:id,item:{id:'in-'+uid(),who:me(),text:'Bitte erneut bewerten (Route oder Kriterien geändert): '+R.title,re:R.id,ts:Date.now(),status:'neu'}}); location.hash='#/r/'+id+'/eingabe'; toast('Neue Prüfung im Eingang abgelegt'); break; }
     case 'logout': logout(); break;
@@ -848,6 +962,7 @@ document.addEventListener('submit', async e => {
   const f = e.target; const act = f.dataset.act; if (!act) return; e.preventDefault();
   const r = route(), id = r.id;
   if (act === 'code') { const code = f.querySelector('input').value; if (!code.trim()) return; try { await finishLogin(code); toast('Mit Dropbox verbunden'); location.hash = '#/'; render(); await sync(true); } catch (err) { toast('Anmeldung fehlgeschlagen: ' + err.message); } }
+  else if (act === 'apiKey') { const field=f.querySelector('input'),key=field.value.trim(); if(!/^[a-f0-9]{64}$/i.test(key))return toast('Bitte den 64-stelligen WoMo-Zugang eingeben'); lsSet('womoApiToken',key); field.value=''; apiUsage=null; render(); await apiReadUsage(); }
   else if (act === 'newTrip') { const name = f.name.value.trim(); if (!name) return; const nid = 't-' + uid(); newTrip = false; commit({ t: 'addTrip', id: nid, name, period: f.period.value.trim(), start: f.start.value || '' }); location.hash = `#/r/${nid}/eingabe`; }
   else if (act === 'counter') { const ta = f.querySelector('textarea'); const text = ta.value.trim(); if (!text) return; const T=view.trips[id], R = T.reviews.find(x => x.id === f.dataset.r); if(!R||reviewState(T,R)!=='open')return; delete pickSel[f.dataset.r];
     commit({ t: 'addInbox', trip: id, item: { id: 'in-' + uid(), who: me(), text: `Gegenvorschlag zu „${R ? R.title : ''}“: ${text}`, re: f.dataset.r, ts: Date.now(), status: 'neu' } });
