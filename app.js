@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
-const APP_VERSION = 34;
+const APP_VERSION = 35;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für KI-Assistent an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -716,12 +716,49 @@ function vBewertung(id) {
   ${done.length ? `<div class="label">Erledigt</div><div class="card">${done.map(R => `<a class="entry" href="#/r/${id}/bewertung/${R.id}" style="text-decoration:none;color:inherit"><span class="txt"><b>${esc(R.title)}</b> ${reviewUnread(id,R)?'<span class="pill p-ok">Neu</span>':''}<br><span class="tiny muted">${R.done?esc(R.done.k)+' übernommen von '+esc(PEOPLE[R.done.who]||'?')+' · '+fmtWhen(R.done.ts):'Durch neuere Bewertung ersetzt'}</span></span>${I.chev}</a>`).join('')}</div>` : ''}
   </main>${tabs(id, 'bewertung')}</div>`;
 }
+/* Match the already researched sources to an alternative, without inventing URLs. */
+function optionSources(T,R,O){
+  const norm=s=>(' '+String(s||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[ł]/g,'l').replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ');
+  const names=new Set(), direct=[], addName=n=>{const x=norm(n).trim();if(x.length>=4&&!['camping','campingplatz','stellplatz','route','nicht übernehmen'].includes(x))names.add(' '+x+' ');};
+  const addCand=c=>{if(c){addName(c.name);if(Array.isArray(c.links))direct.push(...c.links);}};
+  const title=String(O.title||'');
+  // A negative/no-change option must not inherit sources just because it names a rejected place.
+  const negative=/\b(?:nicht\s+übernehmen|unverändert|verzichten|auslassen|ablehnen)\b/i.test(title)&&!(O.ops||[]).length;
+  if(!negative){
+    addName(title.split(',')[0].trim());
+    for(const r of O.ops||[]){
+      if(r.t==='addCand')addCand(r.cand);
+      if(r.t==='choose'){
+        const s=(T.stations||[]).find(s=>s.id===r.id);
+        addCand(s?.candidates?.find(c=>c.id===r.cand));
+      }
+      if(r.t==='insert'||r.t==='replace'){
+        const s=r.station;
+        for(const c of s?.candidates||[])if(!s.chosen||c.id===s.chosen)addCand(c);
+      }
+    }
+  }
+  const matched=(R.sources||[]).filter(s=>!negative&&[...names].some(n=>norm(s?.title).includes(n)));
+  const seen=new Set(), valid=s=>s&&typeof s.url==='string'&&/^https?:\/\/[^\s<>"\[\]]+$/i.test(s.url);
+  const links=[...matched,...direct].filter(s=>{if(!valid(s)||seen.has(s.url))return false;seen.add(s.url);return true;});
+  const pincamp=s=>/pincamp/i.test(s.title||'')||/^https?:\/\/(?:[^/]+\.)?pincamp\.[a-z]+(?:\/|$)/i.test(s.url);
+  return links.sort((a,b)=>Number(pincamp(b))-Number(pincamp(a)));
+}
+function optionSourcesHtml(T,R,O){
+  const sources=optionSources(T,R,O);
+  if(!sources.length)return '';
+  return '<div class="option-links small"><b>Recherche:</b> '+sources.map(s=>'<a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">'+esc(String(s.title||s.url).replace(/;\s*abgerufen am\s+.*$/i,''))+'</a>').join(' · ')+'</div>';
+}
 function vReview(id, rid) {
   const T = view.trips[id], R = T.reviews.find(r => r.id === rid);
   if (!R) return vBewertung(id);
   markReviewSeen(id,R);
   const v = R.votes || {}, state=reviewState(T,R);
-  const opts = (R.options || []).map(o => `<button class="optlong ${(R.done ? R.done.k : selOf(R)) === o.k ? 'sel' : ''}" data-act="sel" data-r="${R.id}" data-k="${esc(o.k)}" ${state!=='open' ? 'disabled' : ''}><span class="av C" style="background:var(--accent-soft);color:var(--accent-dark)">${esc(o.k)}</span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="between small b">${esc(o.title)}${o.rec ? '<span class="pill p-solid">Empfehlung</span>' : ''}</span>${o.effect ? `<span class="tiny">${esc(o.effect)}</span>` : ''}${o.note ? `<span class="tiny muted">${esc(o.note)}</span>` : ''}</span></button>`).join('');
+  const opts = (R.options || []).map(o => {
+    const links=optionSourcesHtml(T,R,o), selected=(R.done?R.done.k:selOf(R))===o.k;
+    const button=`<button class="optlong ${(R.done ? R.done.k : selOf(R)) === o.k ? 'sel' : ''}" data-act="sel" data-r="${R.id}" data-k="${esc(o.k)}" ${state!=='open' ? 'disabled' : ''}><span class="av C" style="background:var(--accent-soft);color:var(--accent-dark)">${esc(o.k)}</span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="between small b">${esc(o.title)}${o.rec ? '<span class="pill p-solid">Empfehlung</span>' : ''}</span>${o.effect ? `<span class="tiny">${esc(o.effect)}</span>` : ''}${o.note ? `<span class="tiny muted">${esc(o.note)}</span>` : ''}</span></button>`;
+    return links?'<div class="option-with-links '+(selected?'sel':'')+'">'+button+links+'</div>':button;
+  }).join('');
   const eLong = state!=='open' || !opts ? '' : `<button class="optlong ${selOf(R) === '_gv' ? 'sel' : ''}" data-act="sel" data-r="${R.id}" data-k="_gv"><span class="av C" style="background:#FBF1CF;color:#8A6700">${nextK(R)}</span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="small b">Eigener Gegenvorschlag</span><span class="tiny muted">KI-Assistent bewertet ihn beim nächsten täglichen Lauf oder manuellen Anstoß</span></span></button>${selOf(R) === '_gv' ? counterForm(R) : ''}`;
   const comments = (R.comments || []).map(c => `<div><b>${esc(PEOPLE[c.who] || '?')}:</b> ${esc(c.text)}</div>`).join('');
   return `<div class="screen">${topHdr(`#/r/${id}/bewertung`, 'Bewertung', R.title, `${R.who ? 'Vorschlag von ' + esc(PEOPLE[R.who]) + ' · ' : ''}geprüft ${fmtWhen(R.ts)}`)}
