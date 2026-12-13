@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
-const APP_VERSION = 24;
+const APP_VERSION = 25;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für KI-Assistent an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -279,41 +279,70 @@ async function dbxListReviewFiles() {
     const endpoint = first ? 'list_folder' : 'list_folder/continue';
     const body = first ? {path:'',recursive:false} : {cursor:data.cursor};
     const r = await fetch('https://api.dropboxapi.com/2/files/' + endpoint, {method:'POST',headers:{Authorization:'Bearer '+await accessToken(),'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if (!r.ok) throw new Error('Bewertungsdateien nicht lesbar (Dropbox HTTP '+r.status+')');
+    if (!r.ok) {
+      const detail=await r.json().catch(()=>({}));
+      const reason=detail.error_summary||'';
+      throw new Error('Bewertungsdateien nicht lesbar (Dropbox HTTP '+r.status+')'+(/missing_scope/.test(reason)?' – Dropbox-Berechtigung files.metadata.read fehlt':'')+(reason?' · '+reason:''));
+    }
     data = await r.json(); first = false;
     files.push(...(data.entries||[]).filter(f=>f['.tag']==='file' && /^womo-bewertung-[a-zA-Z0-9_-]+\.json$/i.test(f.name) && f.size<=2000000));
   } while(data.has_more);
   return files.sort((a,b)=>a.name.localeCompare(b.name));
 }
 let importingReviews = false;
-async function importReviews() {
-  if(importingReviews)return;
+let reviewImportReport = lsGet('reviewImportReport', null);
+function editingInput(){return !!document.activeElement?.matches('input,textarea,select,[contenteditable="true"]');}
+function reviewReportHtml(){
+  const r=reviewImportReport;
+  if(importingReviews)return '<div class="tiny muted" role="status">KI-Bewertungen werden geprüft …</div>';
+  if(!r)return '<div class="tiny muted">Neue KI-Bewertungen werden beim Öffnen automatisch geprüft.</div>';
+  const errors=r.errors||[];
+  const line=r.deferred?'Prüfung zurückgestellt – beim nächsten Öffnen erneut':r.fatal?'KI-Abgleich fehlgeschlagen':r.found+' Datei(en) · '+r.count+' übernommen · '+r.skipped+' bereits bekannt';
+  return '<div class="card pad stack small" role="status"><b>KI-Abgleich · '+esc(fmtWhen(r.ts))+'</b><span>'+esc(line)+'</span>'
+    +(errors.length?'<details><summary style="color:var(--warn)">'+errors.length+' nicht übernommen / Fehler – Details</summary>'+errors.map(e=>'<div class="tiny" style="overflow-wrap:anywhere">'+esc(e)+'</div>').join('')+'</details>':'')+'</div>';
+}
+async function importReviews(manual=true){
+  if(importingReviews||!connected()||!me())return;
+  if(!manual&&editingInput())return;
   importingReviews=true;
-  let count=0, skipped=0, errors=[];
-  try {
+  let found=0,count=0,skipped=0,errors=[],fatal=false,deferred=false;
+  try{
     await sync(true);
-    if(store.status!=='ok'||store.pending.length)throw new Error('Bitte erst Dropbox abgleichen');
-    const files=await dbxListReviewFiles();
-    for(const f of files) {
-      try {
-        const remote=await dbxDownload(f.path_lower||f.path_display);
-        if(!remote)continue;
-        const p=remote.data;
-        const trial=clone(view);
+    if(store.status!=='ok'||store.pending.length)throw new Error(store.error||'Bitte erst Dropbox abgleichen');
+    const files=await dbxListReviewFiles();found=files.length;
+    for(const f of files){
+      try{
+        if(!manual&&editingInput()){deferred=true;break;}
+        const remote=await dbxDownload(f.path_lower||f.path_display||f.id);
+        if(!remote){errors.push(f.name+': Datei nicht mehr verfügbar');continue;}
+        const p=remote.data,trial=clone(view);
         if(AiReviews.apply(trial,p)==='duplicate'){skipped++;continue;}
+        if(!manual&&editingInput()){deferred=true;break;}
         commit({t:'aiImport',trip:p.trip,package:p});
         await sync(true);
+        if(store.pending.length&&store.status==='ok')await sync(true);
         if(store.base.trips[p.trip]?.aiImports?.includes(p.id))count++;
         else errors.push(f.name+': nicht gespeichert, bitte neu prüfen');
-        if(store.status!=='ok'||store.pending.length)break;
-      } catch(e){errors.push(f.name+': '+e.message);}
+        if(store.status!=='ok'||store.pending.length){fatal=true;errors.push(store.error||'Dropbox-Abgleich nicht abgeschlossen');break;}
+      }catch(e){errors.push(f.name+': '+e.message);}
     }
-    const message=count+' Bewertungspaket(e) übernommen · '+skipped+' bereits bekannt';
-    toast(message);
-    if(errors.length)alert(message+'\n\nNicht übernommen:\n'+errors.join('\n'));
-  }catch(e){toast(e.message);}
-  finally{importingReviews=false;render();}
+  }catch(e){fatal=true;errors.push(e.message||String(e));}
+  finally{
+    reviewImportReport={ts:Date.now(),found,count,skipped,errors,fatal,deferred};
+    lsSet('reviewImportReport',reviewImportReport);
+    importingReviews=false;
+    if(!editingInput())render();else renderStatus();
+    if(manual||count)toast(fatal?'KI-Abgleich fehlgeschlagen – Details in der Eingabe':count+' Bewertungspaket(e) übernommen · '+skipped+' bereits bekannt');
+  }
 }
+function refreshReviews(){if(connected()&&me())return importReviews(false);return sync();}
+function reviewToken(R){
+  const c=(R.comments||[]).slice().reverse().find(x=>x.who==='C');
+  return R.aiPackage||c?.id?(R.aiPackage||'')+'|'+(c?.id||''):'';
+}
+function reviewSeenKey(id,R){return 'seenReview-'+me()+'-'+id+'-'+R.id;}
+function reviewUnread(id,R){const token=reviewToken(R);return !!token&&lsGet(reviewSeenKey(id,R),'')!==token;}
+function markReviewSeen(id,R){const token=reviewToken(R);if(token)lsSet(reviewSeenKey(id,R),token);}
 async function dbxUpload(doc, rev) {
   const mode = rev ? { '.tag': 'update', update: rev } : { '.tag': 'add' };
   const r = await fetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST',
@@ -413,9 +442,9 @@ function vHome() {
   const trips = view.order.map(id => ({ id, T: view.trips[id] }));
   const cards = trips.map(({ id, T }) => {
     const ti = tourInfo(view, T); const tot = Math.max(1, T.stations.length);
-    const waiting = T.inbox.filter(x => x.status !== 'bewertet').length, open = T.reviews.filter(r => !r.done).length;
+    const waiting = T.inbox.filter(x => x.status !== 'bewertet').length, open = T.reviews.filter(r => !r.done).length, unread=T.reviews.filter(r=>reviewUnread(id,r)).length;
     const path = T.stations.length ? T.stations.filter((s, i) => i === 0 || i === T.stations.length - 1 || s.nights >= 3).map(s => s.name).join(' → ') : 'Noch keine Stationen';
-    return `<div style="position:relative"><a class="card tripcard" href="#/r/${id}/route"><div class="ph">${(() => { const f = tripCountries(view, T); return f.length ? `<div class="flags" aria-label="Länder: ${esc(f.join(', '))}">${f.map(cc => `<span>${flagOf(cc)}</span>`).join('')}</div>` : ''; })()}${open ? `<span class="pill p-bad" style="top:10px;right:10px;font-size:12px">${open} neue Bewertung${open > 1 ? 'en' : ''}</span>` : ''}${waiting ? `<span class="pill" style="left:10px;bottom:10px;background:rgba(255,255,255,.92);color:var(--warn);font-size:12px">${waiting} Eintr${waiting > 1 ? 'äge warten' : 'ag wartet'} auf KI-Assistent</span>` : ''}</div>
+    return `<div style="position:relative"><a class="card tripcard" href="#/r/${id}/route"><div class="ph">${(() => { const f = tripCountries(view, T); return f.length ? `<div class="flags" aria-label="Länder: ${esc(f.join(', '))}">${f.map(cc => `<span>${flagOf(cc)}</span>`).join('')}</div>` : ''; })()}${unread||open ? `<span class="pill p-bad" style="top:10px;right:10px;font-size:12px">${unread ? unread+' neu' : open+' offen'}</span>` : ''}${waiting ? `<span class="pill" style="left:10px;bottom:10px;background:rgba(255,255,255,.92);color:var(--warn);font-size:12px">${waiting} Eintr${waiting > 1 ? 'äge warten' : 'ag wartet'} auf KI-Assistent</span>` : ''}</div>
       <div class="pad stack" style="gap:6px"><div class="between"><span style="font-size:19px;font-weight:700">${esc(T.name)}</span><span class="small muted">${esc(T.period || '')}</span></div>
       <div class="small muted">${esc(path)}</div>
       <div class="progress"><span style="width:${ti.count.fest / tot * 100}%;background:var(--accent)"></span><span style="width:${ti.count.fav / tot * 100}%;background:#8FB3CC"></span></div>
@@ -424,6 +453,7 @@ function vHome() {
   return `<div class="screen"><div class="hero"><img src="hero.jpg" alt=""><div class="inner">
     <div class="bar"><span style="font-size:15px;font-weight:600">${me() ? 'Hallo ' + PEOPLE[me()] : ''}</span><span class="row" style="gap:6px"><button class="iconbtn" data-act="refresh" aria-label="Aktualisieren">${I.refresh}</button><a class="iconbtn" href="#/bearbeiten" aria-label="Übersicht bearbeiten">${I.pen}</a></span></div><h1>WoMo-Reisen</h1></div></div>
     <main class="content notabs">
+      ${reviewReportHtml()}
       <div class="label">In Planung</div>
       ${cards || '<div class="card empty">Noch keine Reise in Planung.</div>'}
       ${newTrip ? `<form class="card pad stack" data-act="newTrip"><label class="field">Name der Reise<input name="name" placeholder="z. B. Baltikum" autofocus></label><label class="field">Zeitraum, grob oder genau (optional)<input name="period" placeholder="z. B. Juni/Juli, ca. 6 Wochen"></label><label class="field">Erster Reisetag (optional)<input name="start" type="date"></label><div class="row"><button class="primary" style="flex:1">Anlegen</button><button type="button" class="secondary" data-act="newTripCancel">Abbrechen</button></div></form>`
@@ -450,8 +480,9 @@ function vEingabe(id) {
     <div class="card" style="overflow:hidden"><div class="between pad" style="padding-bottom:4px"><span class="label" style="padding:0">Zuletzt abgelegt</span><span class="small muted">${waiting ? `${waiting} warte${waiting > 1 ? 'n' : 't'} auf KI-Assistent` : 'alles bewertet'}</span></div>
       ${list || '<div class="empty">Noch nichts abgelegt.</div>'}</div>
     ${todo.length || anyTodo ? `<a class="secondary" href="${NUDGE_URL}" target="_blank" rel="noopener" data-act="nudge" style="min-height:48px">ChatGPT anstoßen${todo.length ? ` (${esc(todo.join(' · '))})` : ''}</a>` : '<span class="secondary off" aria-disabled="true" style="min-height:48px">ChatGPT anstoßen</span>'}
-    <div class="tiny muted" style="text-align:center">Auftrag kopieren, ChatGPT öffnen, im Projekt Reisen &amp; Events App einfügen und senden. Danach Bewertungen aus Dropbox übernehmen.</div>
-    <button class="secondary" data-act="aiImport" style="min-height:48px">Neue Bewertungen übernehmen</button>
+    <div class="tiny muted" style="text-align:center">Optional sofort: Auftrag kopieren, ChatGPT öffnen und im Projekt Reisen &amp; Events App senden. Ansonsten läuft die KI-Prüfung täglich; fertige Pakete werden beim Öffnen automatisch übernommen.</div>
+    <button class="secondary" data-act="aiImport" style="min-height:48px" ${importingReviews?'disabled':''}>Neue Bewertungen übernehmen</button>
+    ${reviewReportHtml()}
     <div class="tiny muted" style="text-align:center">Die Route bleibt unverändert, bis ihr eine Alternative entscheidet.</div>
   </main>${tabs(id, 'eingabe')}</div>`;
 }
@@ -477,7 +508,7 @@ function vBewertung(id) {
   const open = T.reviews.filter(r => !r.done), done = T.reviews.filter(r => r.done).slice(0, 10);
   const card = R => {
     const opts = (R.options || []).map(o => `<button class="opt ${selOf(R) === o.k ? 'sel' : ''}" data-act="sel" data-r="${R.id}" data-k="${esc(o.k)}"><span class="k">${esc(o.k)}</span><span class="t">${esc(o.title)}${o.rec ? ' <b style="color:var(--accent)">★</b>' : ''}</span></button>`).join('') + (R.options && R.options.length ? eTile(R) : '');
-    return `<div class="card pad stack"><div class="between" style="align-items:flex-start"><div><div class="b">${esc(R.title)}</div><div class="tiny muted">${R.who ? esc(PEOPLE[R.who]) + ' · ' : ''}bewertet ${fmtWhen(R.ts)}</div></div>${verdictPill(R.verdict)}</div>
+    return `<div class="card pad stack"><div class="between" style="align-items:flex-start"><div><div class="b">${esc(R.title)} ${reviewUnread(id,R)?'<span class="pill p-ok">Neu</span>':''}</div><div class="tiny muted">${R.who ? esc(PEOPLE[R.who]) + ' · ' : ''}bewertet ${fmtWhen(R.ts)}</div></div>${verdictPill(R.verdict)}</div>
       ${R.noteBefore != null ? `<div class="small">Tour-Note <b>${num1(R.noteBefore)} → ${num1(R.noteAfter)}</b>${R.cost ? ` · ${esc(R.cost)}` : ''}</div>` : ''}
       ${R.summary ? `<div class="small muted">${esc(R.summary)}</div>` : ''}
       ${(R.comments || []).length ? `<div class="comments">${R.comments.slice(-3).map(c => `<div><b>${esc(PEOPLE[c.who] || '?')}:</b> ${esc(c.text)}</div>`).join('')}</div>` : ''}
@@ -486,12 +517,13 @@ function vBewertung(id) {
   };
   return `<div class="screen">${topHdr('#/', 'Reisen', 'Bewertung', open.length ? `${open.length} offen · vorschlagen oder direkt entscheiden` : 'Keine offenen Bewertungen')}
   <main class="content">${critLink(id, 'b')}${open.map(card).join('') || '<div class="card empty">Nichts zu entscheiden. Neue Ideen in die Eingabe legen und ChatGPT anstoßen.</div>'}
-  ${done.length ? `<div class="label">Erledigt</div><div class="card">${done.map(R => `<a class="entry" href="#/r/${id}/bewertung/${R.id}" style="text-decoration:none;color:inherit"><span class="txt"><b>${esc(R.title)}</b><br><span class="tiny muted">${esc(R.done.k)} übernommen von ${esc(PEOPLE[R.done.who] || '?')} · ${fmtWhen(R.done.ts)}</span></span>${I.chev}</a>`).join('')}</div>` : ''}
+  ${done.length ? `<div class="label">Erledigt</div><div class="card">${done.map(R => `<a class="entry" href="#/r/${id}/bewertung/${R.id}" style="text-decoration:none;color:inherit"><span class="txt"><b>${esc(R.title)}</b> ${reviewUnread(id,R)?'<span class="pill p-ok">Neu</span>':''}<br><span class="tiny muted">${esc(R.done.k)} übernommen von ${esc(PEOPLE[R.done.who] || '?')} · ${fmtWhen(R.done.ts)}</span></span>${I.chev}</a>`).join('')}</div>` : ''}
   </main>${tabs(id, 'bewertung')}</div>`;
 }
 function vReview(id, rid) {
   const T = view.trips[id], R = T.reviews.find(r => r.id === rid);
   if (!R) return vBewertung(id);
+  markReviewSeen(id,R);
   const v = R.votes || {};
   const opts = (R.options || []).map(o => `<button class="optlong ${(R.done ? R.done.k : selOf(R)) === o.k ? 'sel' : ''}" data-act="sel" data-r="${R.id}" data-k="${esc(o.k)}" ${R.done ? 'disabled' : ''}><span class="av C" style="background:var(--accent-soft);color:var(--accent-dark)">${esc(o.k)}</span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="between small b">${esc(o.title)}${o.rec ? '<span class="pill p-solid">Empfehlung</span>' : ''}</span>${o.effect ? `<span class="tiny">${esc(o.effect)}</span>` : ''}${o.note ? `<span class="tiny muted">${esc(o.note)}</span>` : ''}</span></button>`).join('');
   const eLong = R.done || !opts ? '' : `<button class="optlong ${selOf(R) === '_gv' ? 'sel' : ''}" data-act="sel" data-r="${R.id}" data-k="_gv"><span class="av C" style="background:#FBF1CF;color:#8A6700">${nextK(R)}</span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="small b">Eigener Gegenvorschlag</span><span class="tiny muted">KI-Assistent bewertet ihn beim nächsten Anstoß</span></span></button>${selOf(R) === '_gv' ? counterForm(R) : ''}`;
@@ -749,8 +781,8 @@ document.addEventListener('click', async e => {
     case 'aiImport': await importReviews(); break;
     case 'aiRecheck': { const R=view.trips[id]?.reviews.find(x=>x.id===el.dataset.r); if(!R||R.done)break; commit({t:'addInbox',trip:id,item:{id:'in-'+uid(),who:me(),text:'Bitte erneut bewerten (Route oder Kriterien geändert): '+R.title,re:R.id,ts:Date.now(),status:'neu'}}); location.hash='#/r/'+id+'/eingabe'; toast('Neue Prüfung im Eingang abgelegt'); break; }
     case 'logout': logout(); break;
-    case 'refresh': sync(true); checkUpdate(); break;
-    case 'setMe': lsSet('me', el.dataset.w); render(); break;
+    case 'refresh': refreshReviews(); checkUpdate(); break;
+    case 'setMe': lsSet('me', el.dataset.w); render(); refreshReviews(); break;
     case 'newTripOpen': newTrip = true; render(); break;
     case 'newTripCancel': newTrip = false; render(); break;
     case 'paste': await pasteFromClipboard(id); break;
@@ -872,10 +904,10 @@ async function boot() {
   if (q.get('code')) { history.replaceState(null, '', location.pathname + '#/'); try { await finishLogin(q.get('code')); toast('Mit Dropbox verbunden'); } catch (err) { toast('Anmeldung fehlgeschlagen: ' + err.message); } }
   else if (q.get('error')) { history.replaceState(null, '', location.pathname + '#/einstellungen'); toast('Anmeldung abgebrochen'); }
   if (!connected()) store.status = 'off';
-  persist(); view = computeView(); render(); sync(); checkUpdate();
+  persist(); view = computeView(); render(); refreshReviews(); checkUpdate();
 }
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync(); checkUpdate(); } });
-window.addEventListener('online', () => sync());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refreshReviews(); checkUpdate(); } });
+window.addEventListener('online', () => refreshReviews());
 setInterval(() => { if (document.visibilityState === 'visible' && !store.pending.length) sync(); }, 60000);
 boot();
