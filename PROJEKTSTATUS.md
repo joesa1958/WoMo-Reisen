@@ -2,6 +2,12 @@
 
 Stand: 2026-12-13
 
+## V38 – automatischer erster Planungsauftrag und fehlende Angaben (13.12.2026)
+- Beim Anlegen einer neuen Reise wird zusammen mit der Reise ein eindeutiger offener Textauftrag für einen vollständigen ersten Routenvorschlag angelegt. Aktuelle Reisedaten/Stammprofil lesen, nicht veralteten Zeitraum aus Auftrag kopieren. Keine doppelte Anlage bei Wiederanwendung; bestehende Reisen bleiben unverändert. Damit kann die tägliche ChatGPT-Prüfung und der manuelle Anstoß die Reise ohne zusätzliche Eingabe erkennen. Der kostenpflichtige API-Knopf bleibt manuell; die Ausgabe vollständiger API-Routenoperationen durch den Worker ist noch offen.
+- Fehlende Kartenlage (auch genaue Campingplatzlage bei vorhandener Ortskoordinate), Preis, Bewertung, Platz und unberechnete/fehlende Etappen stehen direkt am Routenpunkt, auch kompakt, sowie im Detail. In aiTodo erfasst, einschließlich Rückfahrt. Fehlende oder veraltete km/h nicht als gültige Summen behandeln. Hinweise verschwinden bei vollständigen Angaben. Keine Veränderung getroffener Entscheidungen.
+- KI-Arbeitsanweisung ergänzt: bestehende Auswahl erhalten, Lücken bearbeiten, nicht neu entscheiden oder doppelte Vorschläge erzeugen. Automatische Ergänzung direkt in die Hauptdatei ist noch nicht implementiert; Ergänzung über validierte Bewertungsvorschläge. API-Client kann automatische Lückenaufgaben weiterhin nicht selbst abarbeiten (nur Text-/Folgeaufträge). Bestehender Zeitplan unverändert; tatsächlicher nächster automatischer Lauf nicht live bestätigt.
+- Zwölf isolierte Prüfungen und Syntax erfolgreich; Veröffentlichung/iPhone-Test offen. V37 bleibt Rückfallversion; keine Änderung privater Reisedaten oder API-Aufruf.
+
 ## V37 – zusammengesetzte Ortsnamen und Kartenlage (13.12.2026)
 - iPhone-Praxistest V36 20:04/20:05: Campingplatzentscheidung wurde tatsächlich gespeichert, jedoch wegen zusammengesetztem Stationsnamen am Ende statt vor dem Vergleichsort eingefügt. Fehlende Koordinaten führten zur Auslassung auf der Karte. Nutzerhinweis bestätigt Fehler; keine private Reisedatei verändert.
 - V37 berücksichtigt eindeutige Teilnamen von durch Schrägstrich getrennten Stationen und Zusätze in Klammern; mehrdeutige Vergleichsorte werden nicht als eindeutiger Treffer behandelt. Neue Stationen mit nicht gelieferten GPS-Daten bleiben unvollständig; keine Koordinaten erfinden. API-Auftrag verlangt nun exakte Stations-ID und verifizierte Koordinaten.
