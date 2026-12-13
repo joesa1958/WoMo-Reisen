@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
-const APP_VERSION = 36;
+const APP_VERSION = 37;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für KI-Assistent an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -168,6 +168,13 @@ function moveStation(T,op){
 }
 /* Deterministic local completion for unstructured, named campsite choices.
    Never infer deletion, a booking, prices, coordinates or ratings from prose. */
+function locationName(s){return String(s||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/ł/g,'l').replace(/[^\p{L}\p{N}]+/gu,' ').trim();}
+function stationAliases(s){return [...new Set([s.name,...String(s.name||'').split(/[\/|]/),String(s.name||'').replace(/\s*\([^)]*\)\s*$/,'')].map(locationName).filter(n=>n.length>=4))];}
+function comparisonAnchor(T,O){
+  const context=' '+locationName([O.effect,O.note].join(' '))+' ';
+  const found=(T.stations||[]).filter(s=>stationAliases(s).some(n=>context.includes(' '+n+' ')));
+  return found.length===1?found[0]:null;
+}
 function campDecisionPlan(T,R,O){
   if(!Array.isArray(O?.ops)||O.ops.length)return null;
   const title=String(O.title||'').trim();
@@ -178,7 +185,7 @@ function campDecisionPlan(T,R,O){
   const norm=s=>String(s||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/ł/g,'l').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
   const links=optionSources(T,R,O).filter(s=>(' '+norm(s.title)+' ').includes(' '+norm(camp)+' '));
   if(!links.length||!/(camp|stellplatz|wohnmobilpark|pincamp|caravan|camper)/i.test(camp+' '+links.map(s=>s.title+' '+s.url).join(' ')))return null;
-  const same=(T.stations||[]).filter(s=>norm(s.name)===norm(place)||(s.candidates||[]).some(c=>norm(c.name)===norm(camp)));
+  const same=(T.stations||[]).filter(s=>stationAliases(s).includes(norm(place))||norm(s.name)===norm(place)||(s.candidates||[]).some(c=>norm(c.name)===norm(camp)));
   const existing=same.find(s=>s.status!=='fest')||null;
   const booked=same.find(s=>s.status==='fest'&&(s.candidates||[]).some(c=>c.id===s.chosen&&norm(c.name)===norm(camp)));
   if(booked)return {mode:'already',station:booked.id,camp,place,links};
@@ -188,8 +195,7 @@ function campDecisionPlan(T,R,O){
     return {mode:'choose',station:existing.id,candidate:c?.id||null,camp,place,links};
   }
   // Prefer a named existing comparison point, otherwise append; no existing stop is removed.
-  const context=' '+norm([O.effect,O.note].join(' '))+' ';
-  const anchor=(T.stations||[]).find(s=>norm(s.name).length>=4&&context.includes(' '+norm(s.name)+' '));
+  const anchor=comparisonAnchor(T,O);
   return {mode:'insert',before:anchor?.id||same[0]?.id||null,camp,place,links};
 }
 function completeCampDecision(T,R,O,op,plan){
@@ -218,6 +224,32 @@ function completeCampDecision(T,R,O,op,plan){
     if(T.stations[i+1])T.stations[i+1].legIn=unknown();else T.homeLeg=unknown();
   }else return false;
   T.history.unshift({id:'h-'+op.ts+'-before-decision',ts:op.ts,who:op.who,title:'Vor Campingplatzentscheidung',lines:[],stations:old,weights:clone(T.weights),homeLeg:oldHome});
+  return true;
+}
+function validCoords(p){return Array.isArray(p)&&p.length===2&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&Math.abs(p[0])<=90&&Math.abs(p[1])<=180;}
+function stationCoords(S,C){const p=C&&[C.lat,C.lon];if(validCoords(p))return p;const q=[S.lat,S.lon];return validCoords(q)?q:null;}
+function parseCoords(v){
+  const m=String(v||'').trim().match(/^([+-]?\d+(?:\.\d+)?)\s*[,;\s]\s*([+-]?\d+(?:\.\d+)?)$/);
+  const p=m?[Number(m[1]),Number(m[2])]:null;return validCoords(p)?p:null;
+}
+function stationPlacement(T,op){
+  const S=findSt(T,op.s);if(!S||!Array.isArray(op.order)||JSON.stringify(op.order)!==JSON.stringify(T.stations.map(s=>s.id))||(S.chosen||null)!==op.chosen)return false;
+  if(op.before===S.id||op.before!==null&&!findSt(T,op.before)||op.coords!==null&&!validCoords(op.coords))return false;
+  const C=op.chosen&&(S.candidates||[]).find(c=>c.id===op.chosen);if(op.chosen&&!C)return false;
+  const old=clone(T.stations),oldHome=T.homeLeg?clone(T.homeLeg):null,oldIds=T.stations.map(s=>s.id);
+  const previous=new Map(oldIds.map((id,i)=>[id,i?oldIds[i-1]:null]));
+  const prevCoords=stationCoords(S,C),changed=op.coords!==null&&JSON.stringify(op.coords)!==JSON.stringify(prevCoords);
+  const next=T.stations.filter(s=>s.id!==S.id),i=op.before===null?next.length:next.findIndex(s=>s.id===op.before);
+  next.splice(i,0,S);
+  const moved=JSON.stringify(oldIds)!==JSON.stringify(next.map(s=>s.id));
+  if(!changed&&!moved)return true;
+  T.stations=next;
+  if(changed){const target=C||S;[target.lat,target.lon]=op.coords;}
+  const pending=()=>({warn:true,note:'Position / Lage geändert – KI-Assistent rechnet neu'});
+  next.forEach((s,k)=>{if(previous.get(s.id)!==(k?next[k-1].id:null)||(changed&&(s.id===S.id||next[k-1]?.id===S.id)))s.legIn=pending();});
+  if(oldIds.at(-1)!==next.at(-1)?.id||changed&&next.at(-1)?.id===S.id)T.homeLeg=pending();
+  T.history.unshift({id:'h-'+op.ts+'-before-placement',ts:op.ts,who:op.who,title:'Vor Positions-/Lagekorrektur',lines:[],stations:old,weights:clone(T.weights),homeLeg:oldHome});
+  pushHistory(T,op,S.name+': Position / Lage geändert',[]);
   return true;
 }
 function pushHistory(T, op, title, lines) {
@@ -252,6 +284,7 @@ function applyOp(doc, op) {
       return;
     }
     case 'moveStation': { moveStation(T,op); return; }
+    case 'stationPlacement': { stationPlacement(T,op); return; }
     case 'setStation': { const S = findSt(T, op.s); if (!S) return; const before = clone(S); Object.assign(S, op.patch);
       const what = op.patch.ort ? `${S.name}: ${ORT[op.patch.ort]}` : op.patch.status ? `${S.name}: ${({ fest: 'fest', fav: 'Favorit', offen: 'offen' })[op.patch.status]}` : op.patch.nights != null ? `${S.name}: ${op.patch.nights} Nächte (vorher ${before.nights})` : op.patch.chosen ? `${S.name}: Platz gewählt` : `${S.name} geändert`;
       pushHistory(T, op, what, []); return; }
@@ -645,7 +678,7 @@ function apiContext(d,T,work=[]){
       const r=T.reviews.find(x=>x.id===w.re);
       return {inbox:w.id,review:r?{id:r.id,title:r.title,summary:r.summary,facts:r.facts,recommendation:r.recommendation,sources:r.sources,options:r.options,comments:r.comments||[]}:null};
     }),
-    requestedFormat:{followups:'Für jeden Folgeauftrag die verknüpfte frühere Bewertung anhand des neuen Texts und aktuellen Reisestands neu bewerten; unterschiedliche frühere Bewertungen getrennt halten. Keine alte Entscheidung übernehmen.',operations:'Jede positive Alternative mit Auswirkung auf die Route muss umsetzbare Routenoperationen in options.ops enthalten. Keine leeren ops bei Campingplatzauswahl, sofern eine Route angepasst werden soll. Belegte Angaben verwenden, keine unbekannten Etappenwerte erfinden. Bestätigte Orte und gebuchte Plätze schützen. Nur Vorschläge, niemals direkt ausführen.',allowedOperations:['insert','remove','replace','nights','patch','addCand','choose','homeLeg']},
+    requestedFormat:{followups:'Für jeden Folgeauftrag die verknüpfte frühere Bewertung anhand des neuen Texts und aktuellen Reisestands neu bewerten; unterschiedliche frühere Bewertungen getrennt halten. Keine alte Entscheidung übernehmen.',operations:'Jede positive Alternative mit Auswirkung auf die Route muss umsetzbare Routenoperationen in options.ops enthalten, einschließlich exakter vorhandener Stations-ID für die Position, Campingplatzname und verifizierter GPS-Koordinaten (lat, lon) für neue Plätze. Zusammengesetzte Ortsnamen beachten. Keine leeren ops bei Campingplatzauswahl, sofern eine Route angepasst werden soll. Belegte Angaben verwenden, keine unbekannten Etappenwerte erfinden. Bestätigte Orte und gebuchte Plätze schützen. Nur Vorschläge, niemals direkt ausführen.',allowedOperations:['insert','remove','replace','nights','patch','addCand','choose','homeLeg']},
     trip:{name:T.name,period:T.period,start:T.start,notes:T.notes,weights:T.weights,crit:T.crit,homeLeg:T.homeLeg,
     stations:(T.stations||[]).map(s=>({id:s.id,name:s.name,nights:s.nights,ort:s.ort,status:s.status,chosen:s.chosen,lat:s.lat,lon:s.lon,cc:s.cc,legIn:s.legIn,note:s.note,tags:s.tags,
     candidates:(s.candidates||[]).map(c=>({id:c.id,name:c.name,place:c.place,price:c.price,scores:c.scores,summary:c.summary,hardFail:c.hardFail,dropped:c.dropped}))}))}};
@@ -880,6 +913,7 @@ function vRoute(id) {
     ${reason}
     <div class="chips">${chips}</div>
     ${ti.pendingLegs?'<div class="tiny muted">⚠ '+ti.pendingLegs+' Etappe(n) neu zu berechnen. Kilometer, Fahrzeit und Maut sind noch unvollständig.</div>':''}
+    ${T.stations.some(S=>!stationCoords(S,chosenOf(S)||bestCands(view,T,S)[0]))?'<div class="tiny muted">⚠ Kartenlage fehlt für: '+esc(T.stations.filter(S=>!stationCoords(S,chosenOf(S)||bestCands(view,T,S)[0])).map(S=>S.name).join(', '))+'. In der Station unter Position und Kartenlage ergänzen.</div>':''}
     <div id="map" class="${mapBig ? 'big' : ''}"></div>
     <div class="between"><div class="seg" style="flex:1"><button class="${compact ? 'on' : ''}" data-act="mode" data-m="kompakt">Kompakt</button><button class="${compact ? '' : 'on'}" data-act="mode" data-m="aus">Ausführlich</button></div><button class="secondary round" data-act="mapBig" style="margin-left:8px">${mapBig ? 'Karte klein' : 'Karte groß'}</button></div>
     <div class="tiny muted"><b style="color:var(--accent)">${ti.count.fest}</b> fest · <b>${ti.count.fav}</b> Favorit · <b>${ti.count.offen}</b> offen${ti.warn ? ` · ⚠ ${ti.warn} Hinweis${ti.warn > 1 ? 'e' : ''}` : ''}</div>
@@ -891,6 +925,17 @@ function vRoute(id) {
 }
 function bar2(label, w, s) { const neg = w < 0; return `<div class="bar2"><span class="muted">${esc(label)} <span style="color:var(--faint)">×${w}</span></span><span class="tr"><span class="${neg ? 'neg' : ''}" style="width:${(s || 0) * 10}%"></span></span><b style="text-align:right">${s ?? '–'}</b></div>`; }
 let showAll = {}, satOpen = {};
+function stationPlacementHtml(T,S){
+  const C=(S.candidates||[]).find(c=>c.id===S.chosen),p=stationCoords(S,C);
+  const before=T.stations[T.stations.indexOf(S)+1]?.id||'';
+  const review=(T.reviews||[]).find(r=>r.done&&S.id==='s-decision-'+r.done.ts+'-'+r.done.who+'-'+r.id.slice(-20)+'-'+r.done.k);
+  const option=review?.options?.find(o=>o.k===review.done.k),anchor=option&&comparisonAnchor(T,option);
+  const recommended=anchor&&anchor.id!==S.id&&anchor.id!==before?anchor.id:before;
+  return '<form class="card pad stack" data-act="stationPlacement" data-s="'+esc(S.id)+'" data-order="'+esc(JSON.stringify(T.stations.map(s=>s.id)))+'" data-chosen="'+esc(S.chosen||'')+'"><b>Position und Kartenlage</b>'+
+    '<label class="field">Position<select name="before">'+T.stations.filter(s=>s.id!==S.id).map(s=>'<option value="'+esc(s.id)+'" '+(s.id===recommended?'selected':'')+'>Vor '+esc(s.name)+'</option>').join('')+'<option value="" '+(!recommended?'selected':'')+'>Am Ende der Route</option></select></label>'+
+    '<label class="field">GPS-Koordinaten'+(C?' · '+esc(C.name):'')+'<input name="coords" value="'+esc(p?p.join(', '):'')+'" placeholder="Breitengrad, Längengrad" autocapitalize="off" autocomplete="off"></label>'+
+    '<div class="tiny muted">'+(recommended!==before?'Passende Position aus der ursprünglichen Bewertung vorgeschlagen. ':'')+'Koordinaten im Dezimalformat; leer lassen, wenn unbekannt. Keine KI-Kosten.</div><button class="secondary">Position und Lage speichern</button></form>';
+}
 function vStation(id, sid) {
   const T = view.trips[id], S = findSt(T, sid); if (!S) return vRoute(id);
   const ti = tourInfo(view, T), d = ti.dates[sid], W = weightsOf(view, T);
@@ -921,6 +966,7 @@ function vStation(id, sid) {
       <div class="tiny muted">${(S.ort || 'offen') === 'ok' ? 'Bestätigt: KI-Assistent schlägt diesen Ort nicht mehr zum Streichen vor.' : (S.ort === 'optional') ? 'Optional: bleibt in der Route, kann bei Zeitmangel entfallen.' : 'Offen: Vorschlag, noch nicht entschieden.'}</div>
       <div class="between"><span class="small">Position in der Route · ${T.stations.indexOf(S)+1}/${T.stations.length}</span><div class="row" style="gap:4px">${stationMoveButtons(T,S)}</div></div>
       <button class="secondary danger" data-act="delStation" style="min-height:40px">Ort aus der Route entfernen</button></div>
+    ${stationPlacementHtml(T,S)}
     ${S.note ? `<div class="card pad small" style="white-space:pre-wrap">${esc(S.note)}</div>` : ''}
     ${cands.map((c, i) => ccard(c, i === 0)).join('') || '<div class="card empty">Noch keine Kandidaten.</div>'}
     <div class="card pad between"><span>Nächte</span><span class="stepper"><button data-act="nights" data-d="-1" aria-label="weniger">−</button><b style="font-size:18px">${S.nights}</b><button data-act="nights" data-d="1" aria-label="mehr">+</button></span></div>
@@ -1033,16 +1079,17 @@ function loadLeaflet() {
 }
 async function drawMap(id) {
   const el = $('#map'); if (!el) return;
-  const T = view.trips[id]; const pts = [];
-  T.stations.forEach(S => { const C = chosenOf(S) || bestCands(view, T, S)[0]; const p = C && C.lat ? [C.lat, C.lon] : S.lat ? [S.lat, S.lon] : null; if (p) pts.push({ p, S }); });
-  const H = homeOf(view, T); const line = pts.map(x => x.p); if (H && pts.length) { line.unshift([H.lat, H.lon]); line.push([H.lat, H.lon]); }
+  const T = view.trips[id],all=T.stations.map(S=>({p:stationCoords(S,chosenOf(S)||bestCands(view,T,S)[0]),S})),pts=all.filter(x=>x.p);
+  const H=homeOf(view,T),hp=H&&validCoords([H.lat,H.lon])?[H.lat,H.lon]:null;
+  const ordered=[...(hp?[hp]:[]),...all.map(x=>x.p),...(hp?[hp]:[])],line=ordered.filter(Boolean),segments=[];
+  let segment=[];for(const p of ordered){if(p)segment.push(p);else{if(segment.length>1)segments.push(segment);segment=[];}}if(segment.length>1)segments.push(segment);
   if (!pts.length) { el.innerHTML = '<div class="empty">Karte erscheint, sobald Stationen Koordinaten haben.</div>'; return; }
   try {
     const L = await loadLeaflet(); if (!document.body.contains(el)) return;
     if (mapObj) { mapObj.remove(); mapObj = null; }
     mapObj = L.map(el, { zoomControl: false, attributionControl: true });
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(mapObj);
-    L.polyline(line, { color: '#24577A', weight: 3 }).addTo(mapObj);
+    segments.forEach(seg=>L.polyline(seg, { color: '#24577A', weight: 3 }).addTo(mapObj));
     if (H && pts.length) L.circleMarker([H.lat, H.lon], { radius: 7, color: '#8A6700', weight: 2, fillColor: '#FBF1CF', fillOpacity: 1 }).addTo(mapObj).bindPopup(`<b>${esc(H.name || 'Zuhause')}</b><br>Start und Ende`);
     pts.forEach(({ p, S }) => L.circleMarker(p, { radius: 6, color: '#24577A', weight: 2, fillColor: S.status === 'fest' ? '#24577A' : '#fff', fillOpacity: 1 }).addTo(mapObj).bindPopup(`<b>${esc(S.name)}</b><br>${S.nights} N.`));
     T.stations.forEach(S => (S.candidates || []).filter(c => !c.dropped && c.lat && c.id !== S.chosen).forEach(c => L.circleMarker([c.lat, c.lon], { radius: 4, color: '#8FB3CC', weight: 1, fillColor: '#8FB3CC', fillOpacity: .8 }).addTo(mapObj).bindPopup(esc(c.name))));
@@ -1155,6 +1202,15 @@ document.addEventListener('submit', async e => {
   if (act === 'code') { const code = f.querySelector('input').value; if (!code.trim()) return; try { await finishLogin(code); toast('Mit Dropbox verbunden'); location.hash = '#/'; render(); await sync(true); } catch (err) { toast('Anmeldung fehlgeschlagen: ' + err.message); } }
   else if (act === 'apiKey') { const field=f.querySelector('input'),key=field.value.trim(); if(!/^[a-f0-9]{64}$/i.test(key))return toast('Bitte den 64-stelligen WoMo-Zugang eingeben'); lsSet('womoApiToken',key); field.value=''; apiUsage=null; render(); await apiReadUsage(); }
   else if (act === 'newTrip') { const name = f.name.value.trim(); if (!name) return; const nid = 't-' + uid(); newTrip = false; commit({ t: 'addTrip', id: nid, name, period: f.period.value.trim(), start: f.start.value || '' }); location.hash = `#/r/${nid}/eingabe`; }
+  else if (act === 'stationPlacement') {
+    const raw=f.elements.coords.value.trim(),coords=raw?parseCoords(raw):null;
+    if(raw&&!coords)return toast('Bitte GPS als Breitengrad, Längengrad eingeben');
+    const before=f.elements.before.value||null,s=f.dataset.s,order=JSON.parse(f.dataset.order),chosen=f.dataset.chosen||null;
+    await sync(true);
+    const T=view.trips[id],op={t:'stationPlacement',trip:id,s,before,coords,order,chosen,ts:Date.now(),who:me()};
+    if(store.status!=='ok'||store.pending.length||!T||!stationPlacement(clone(T),op))return toast('Route inzwischen geändert – bitte Auswahl prüfen');
+    commit(op);await sync(true);toast('Position und Kartenlage gespeichert');
+  }
   else if (act === 'apiClarify') {
     const text=f.querySelector('textarea').value.trim(),T=view.trips[id],R=T?.reviews.find(x=>x.id===f.dataset.r);
     if(!text||!R||reviewState(T,R)!=='open')return;
