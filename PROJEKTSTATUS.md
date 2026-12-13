@@ -2,10 +2,17 @@
 
 Stand: 2026-12-13
 
+## V32 – erfolgreicher iPhone-Praxistest am 13.12.2026, 18:15 Uhr
+
+- V32 veröffentlicht und auf dem iPhone bestätigt: direkter API-Auftrag, Kostenbestätigung, Recherche, validiertes separates Dropbox-Paket und automatischer Import erfolgreich. Neues Paket durch Dropbox-Verzeichnisabfrage zusätzlich bestätigt. Offene API-Texteingänge danach 0, neue Bewertung sichtbar, keine Kostenreservierung offen. Kein erneuter Test nötig.
+- Worker-Kostenschätzung insgesamt gerundet 0,1567 USD bei fünf Anfragen (einschließlich zwei abgelehnter Testanfragen); vorläufiges Budget 4 USD. Letzte erfolgreiche Anfrage rund 0,0722 USD. Rechnungsabgleich noch offen.
+- Fünf alte Pakete einer gelöschten Testreise verursachen weiterhin Meldungen; getrennt behandeln. Keine Dateien löschen ohne Abstimmung. Inhaltliche Prüfung der neuen Bewertung und Test auf zweitem iPhone noch offen.
+- V32 Referenzcommit: `4cbebb4d8050057e84da9d11548a19c8c77be510`. Keine Programmänderung im Zuge dieser Dokumentation.
+
 ## V31 iPhone-Praxistest und V32 Diagnose – 13.12.2026
 - V31 auf dem iPhone sichtbar, Zugang und Verbrauchsabruf bestätigt. Kolberg-Test gegen 18:08: API-Anfrage und Kostenerfassung erfolgreich (4 Anfragen insgesamt, 0,0845 USD gerundet, keine Reservierung). Eingang blieb offen; Dropbox enthielt weiterhin nur sechs alte Pakete. Keine neue Bewertungsdatei gespeichert. Exakte Ablehnungsursache unbekannt, da V31 Fehlermeldung nur kurz anzeigt und die Antwort bei Fehlern nicht sichert.
 - Fünf alte Pakete einer gelöschten Testreise verursachen separate Importmeldungen. Dateien unverändert belassen.
-- V32 ergänzt persistenten lokalen API-Status, lokale Zwischensicherung neuer API-Antworten, erneute Importprüfung ohne KI-Anfrage, strikten Upload ohne automatische Umbenennung. Kein Abruf alter Antwort aus V31 möglich über die App. Keine neue kostenpflichtige Recherche im Rahmen dieser Änderung. Syntax geprüft; zehn simulierte Abläufe erfolgreich (Erfolg, fehlerhafte ID, geänderter Eingang, leer, abgebrochen, fehlender Zugang, Upload- und Importfehler mit je einer erfolgreichen kostenfreien Wiederholung; bei vorhandenem Entwurf kein zweiter API-Aufruf). Veröffentlichung und Live-Praxistest offen. Nicht mit erneutem Kolberg-Auftrag beginnen, bevor V32 und nächster Test abgestimmt sind.
+- V32 ergänzt persistenten lokalen API-Status, lokale Zwischensicherung neuer API-Antworten, erneute Importprüfung ohne KI-Anfrage, strikten Upload ohne automatische Umbenennung. Kein Abruf alter Antwort aus V31 möglich über die App. Keine neue kostenpflichtige Recherche im Rahmen dieser Änderung. Syntax geprüft; zehn simulierte Abläufe erfolgreich (Erfolg, fehlerhafte ID, geänderter Eingang, leer, abgebrochen, fehlender Zugang, Upload- und Importfehler mit je einer erfolgreichen kostenfreien Wiederholung; bei vorhandenem Entwurf kein zweiter API-Aufruf). Veröffentlichung und erster Live-Praxistest anschließend erfolgreich bestätigt (siehe oben).
 - V31 Referenzcommit: 33e470692962aea199ea646392985157331f0d8d.
 
 ## API-Infrastruktur – 13.12.2026
@@ -18,12 +25,14 @@ Stand: 2026-12-13
 
 ## Aktueller Arbeitsstand
 
+- **V32** ist der aktuelle veröffentlichte und auf dem ersten iPhone für die direkte API-Textbewertung bestätigte Stand. V30 und V31 sind historische Referenzen.
+
 - **V30 (bisheriger Referenzstand):** Programmänderungen auf GitHub gespeichert; Syntax, kopierter Auftrag und Cache-Versionsnummer geprüft. Veröffentlichung und iPhone-Test noch offen.
 - Referenzcommit V30: `7b3ac873dd546994eccff2bab8bb3c3b7440b619`.
 - Änderung: „ChatGPT anstoßen“ kopiert einen eigenständigen Bewertungsauftrag mit Projektname, Repository, Projektstatus, Versionsprüfung, Arbeitsanweisungen und Dropbox-Datenquelle. Ein neuer Chat kann sich selbst einlesen. Einfügen und Senden bleiben manuell; die Projektwahl wird nicht erzwungen.
 - Keine Reisedaten, Bewertungslogik oder Automatik-Zeitplanung geändert.
 
-## Letzter auf dem iPhone bestätigter Arbeitsstand
+## Historischer auf dem iPhone bestätigter Arbeitsstand (vor API-Integration)
 
 - App-Version: **29** (GitHub `main`, `version.json` und `app.js` stimmen überein).
 - Referenzcommit der Anwendung: `a78a7edf58f8aa605b9b8be1b23e9969736be0cc`.
@@ -34,7 +43,7 @@ Stand: 2026-12-13
 
 ## Verbindliches Funktionsprinzip
 
-- Zwei bestehende Auslöser: manueller Knopf „ChatGPT anstoßen“ und tägliche automatische Prüfung; zusätzlich optionaler kostenpflichtiger V31-API-Pilot.
+- Zwei bestehende Auslöser: manueller Knopf „ChatGPT anstoßen“ und tägliche automatische Prüfung; zusätzlich optionaler kostenpflichtiger API-Pilot ab V31, auf dem ersten iPhone mit V32 erfolgreich getestet.
 - KI recherchiert und bewertet offene Eingänge, erste Entwürfe, Gegenvorschläge, Rückfragen, fehlende Plätze und neu zu berechnende Etappen.
 - Direkte Dropbox-Verbindung ohne laufenden Mac; die zwei bisherigen Wege nutzen keine separat abgerechnete KI-API.
 - Ergebnisse ausschließlich als separate, validierte Bewertungspakete in Dropbox. Keine direkte Änderung der Hauptdatei, Route, Stimmen oder Entscheidungen durch die KI.
@@ -51,8 +60,9 @@ Stand: 2026-12-13
 | V24 | Validiertes Format für getrennte KI-Bewertungspakete |
 | V25 | Automatische Übernahme beim Öffnen, Neu-Kennzeichnung und sichtbarer Importstatus |
 | V26 | Entscheidungssperre bei Gegenvorschlägen; ersetzte Bewertungen bleiben als Historie erhalten |
-| V29 | Letzter auf dem iPhone bestätigter Arbeitsstand; weitere Korrekturen sind im Git-Verlauf nachvollziehbar |
-| V30 | Eigenständiger manueller ChatGPT-Auftrag; technische Prüfung erfolgreich, Veröffentlichung und Praxistest offen |
+| V29 | Historischer iPhone-Teststand; weitere Korrekturen sind im Git-Verlauf nachvollziehbar |
+| V30 | Eigenständiger manueller ChatGPT-Auftrag; technische Prüfung erfolgreich | 
+| V32 | Direkte API-Textbewertung einschließlich Dropbox-Import auf dem ersten iPhone erfolgreich bestätigt |
 | 2026-12-13, 12:00 | Zeitgesteuerter Testlauf ausgeführt; neues Bewertungspaket um 12:04 Uhr nachweislich in Dropbox gespeichert; anschließender App-Test vom Nutzer bestätigt |
 
 ## Offene Prüfungen
