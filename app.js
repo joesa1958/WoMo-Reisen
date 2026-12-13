@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
-const APP_VERSION = 26;
+const APP_VERSION = 27;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für KI-Assistent an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -252,8 +252,11 @@ function loginHref(withRedirect) {
   return 'https://www.dropbox.com/oauth2/authorize?' + p;
 }
 function rememberLogin(withRedirect) { if (!prepared) return false; lsSet('verifier', prepared.verifier); lsSet('withRedirect', withRedirect); return true; }
+// Bound Dropbox requests, including reading response bodies, so a stalled request cannot lock refresh forever.
+const dbxSignal = () => AbortSignal.timeout(30000);
+const dbxError = e => (e?.name === 'TimeoutError' || e?.name === 'AbortError') ? 'Dropbox antwortet nicht – bitte erneut aktualisieren' : (e?.message || String(e));
 async function tokenRequest(params) {
-  const r = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', body: new URLSearchParams({ client_id: DROPBOX_APP_KEY, ...params }) });
+  const r = await fetch('https://api.dropboxapi.com/oauth2/token', { signal: dbxSignal(), method: 'POST', body: new URLSearchParams({ client_id: DROPBOX_APP_KEY, ...params }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(j.error_description || j.error || ('HTTP ' + r.status)); e.code = j.error; throw e; }
   return j;
@@ -278,12 +281,12 @@ async function accessToken() {
 }
 const dbxArg = o => JSON.stringify(o).replace(/[\u007f-￿]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4));
 async function dbxDownload(path = DATA_PATH) {
-  const r = await fetch('https://content.dropboxapi.com/2/files/download', { method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Dropbox-API-Arg': dbxArg({ path }) } });
+  const r = await fetch('https://content.dropboxapi.com/2/files/download', { signal: dbxSignal(), method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Dropbox-API-Arg': dbxArg({ path }) } });
   if (r.status === 409) { const t = await r.text(); if (t.includes('not_found')) return null; throw new Error('Dropbox: ' + t.slice(0, 120)); }
   if (!r.ok) throw new Error('Dropbox HTTP ' + r.status);
   const metaHdr = r.headers.get('Dropbox-API-Result'); const data = await r.json();
   let rev = metaHdr ? JSON.parse(metaHdr).rev : null;
-  if (!rev) { const m = await fetch('https://api.dropboxapi.com/2/files/get_metadata', { method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) }); if (m.ok) rev = (await m.json()).rev; }
+  if (!rev) { const m = await fetch('https://api.dropboxapi.com/2/files/get_metadata', { signal: dbxSignal(), method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) }); if (m.ok) rev = (await m.json()).rev; }
   return { data, rev };
 }
 async function dbxListReviewFiles() {
@@ -291,7 +294,7 @@ async function dbxListReviewFiles() {
   do {
     const endpoint = first ? 'list_folder' : 'list_folder/continue';
     const body = first ? {path:'',recursive:false} : {cursor:data.cursor};
-    const r = await fetch('https://api.dropboxapi.com/2/files/' + endpoint, {method:'POST',headers:{Authorization:'Bearer '+await accessToken(),'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const r = await fetch('https://api.dropboxapi.com/2/files/' + endpoint, { signal: dbxSignal(),method:'POST',headers:{Authorization:'Bearer '+await accessToken(),'Content-Type':'application/json'},body:JSON.stringify(body)});
     if (!r.ok) {
       const detail=await r.json().catch(()=>({}));
       const reason=detail.error_summary||'';
@@ -315,11 +318,14 @@ function reviewReportHtml(){
     +(errors.length?'<details><summary style="color:var(--warn)">'+errors.length+' nicht übernommen / Fehler – Details</summary>'+errors.map(e=>'<div class="tiny" style="overflow-wrap:anywhere">'+esc(e)+'</div>').join('')+'</details>':'')+'</div>';
 }
 async function importReviews(manual=true){
-  if(importingReviews||!connected()||!me())return;
+  if(importingReviews){if(manual)toast('KI-Prüfung läuft bereits …');return;}
+  if(!connected()||!me()){if(manual)toast('Bitte zuerst mit Dropbox verbinden');return;}
   if(!manual&&editingInput())return;
   importingReviews=true;
   let found=0,count=0,skipped=0,errors=[],fatal=false,deferred=false;
   try{
+    if(manual)toast('Dropbox und KI-Bewertungen werden aktualisiert …');
+    if(!editingInput())render();
     await sync(true);
     if(store.status!=='ok'||store.pending.length)throw new Error(store.error||'Bitte erst Dropbox abgleichen');
     const files=await dbxListReviewFiles();found=files.length;
@@ -337,9 +343,9 @@ async function importReviews(manual=true){
         if(store.base.trips[p.trip]?.aiImports?.includes(p.id))count++;
         else errors.push(f.name+': nicht gespeichert, bitte neu prüfen');
         if(store.status!=='ok'||store.pending.length){fatal=true;errors.push(store.error||'Dropbox-Abgleich nicht abgeschlossen');break;}
-      }catch(e){errors.push(f.name+': '+e.message);}
+      }catch(e){errors.push(f.name+': '+dbxError(e));}
     }
-  }catch(e){fatal=true;errors.push(e.message||String(e));}
+  }catch(e){fatal=true;errors.push(dbxError(e));}
   finally{
     reviewImportReport={ts:Date.now(),found,count,skipped,errors,fatal,deferred};
     lsSet('reviewImportReport',reviewImportReport);
@@ -348,7 +354,7 @@ async function importReviews(manual=true){
     if(manual||count)toast(fatal?'KI-Abgleich fehlgeschlagen – Details in der Eingabe':count+' Bewertungspaket(e) übernommen · '+skipped+' bereits bekannt');
   }
 }
-function refreshReviews(){if(connected()&&me())return importReviews(false);return sync();}
+function refreshReviews(manual=false){if(connected()&&me())return importReviews(manual);return sync(manual);}
 function reviewToken(R){
   const c=(R.comments||[]).slice().reverse().find(x=>x.who==='C');
   return R.aiPackage||c?.id?(R.aiPackage||'')+'|'+(c?.id||''):'';
@@ -358,7 +364,7 @@ function reviewUnread(id,R){const token=reviewToken(R);return !!token&&lsGet(rev
 function markReviewSeen(id,R){const token=reviewToken(R);if(token)lsSet(reviewSeenKey(id,R),token);}
 async function dbxUpload(doc, rev) {
   const mode = rev ? { '.tag': 'update', update: rev } : { '.tag': 'add' };
-  const r = await fetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST',
+  const r = await fetch('https://content.dropboxapi.com/2/files/upload', { signal: dbxSignal(), method: 'POST',
     headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': dbxArg({ path: DATA_PATH, mode, autorename: false, mute: true, strict_conflict: true }) },
     body: new Blob([JSON.stringify(doc, null, 1)], { type: 'application/octet-stream' }) });
   if (r.status === 409) return { conflict: true };
@@ -366,7 +372,7 @@ async function dbxUpload(doc, rev) {
   return { rev: (await r.json()).rev };
 }
 async function dbxPutFile(path, blob) {
-  const r = await fetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': dbxArg({ path, mode: 'add', autorename: true, mute: true }) }, body: blob });
+  const r = await fetch('https://content.dropboxapi.com/2/files/upload', { signal: dbxSignal(), method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': dbxArg({ path, mode: 'add', autorename: true, mute: true }) }, body: blob });
   if (!r.ok) throw new Error('Hochladen fehlgeschlagen (' + r.status + ')'); return r.json();
 }
 let syncTimer = null, syncing = null, syncAgain = false;
@@ -393,7 +399,7 @@ async function sync(manual) {
       }
       store.lastSync = Date.now(); store.status = 'ok'; store.error = '';
     } catch (e) {
-      store.status = navigator.onLine === false ? 'offline' : 'err'; store.error = e.message || String(e);
+      store.status = navigator.onLine === false ? 'offline' : 'err'; store.error = dbxError(e);
       if (manual) toast(store.status === 'offline' ? 'Offline – Änderungen bleiben gespeichert' : store.error);
     } finally {
       persist(); view = computeView(); syncing = null;
@@ -797,7 +803,7 @@ document.addEventListener('click', async e => {
     case 'aiImport': await importReviews(); break;
     case 'aiRecheck': { const R=view.trips[id]?.reviews.find(x=>x.id===el.dataset.r); if(!R||reviewState(view.trips[id],R)!=='open')break; commit({t:'addInbox',trip:id,item:{id:'in-'+uid(),who:me(),text:'Bitte erneut bewerten (Route oder Kriterien geändert): '+R.title,re:R.id,ts:Date.now(),status:'neu'}}); location.hash='#/r/'+id+'/eingabe'; toast('Neue Prüfung im Eingang abgelegt'); break; }
     case 'logout': logout(); break;
-    case 'refresh': refreshReviews(); checkUpdate(); break;
+    case 'refresh': refreshReviews(true); checkUpdate(); break;
     case 'setMe': lsSet('me', el.dataset.w); render(); refreshReviews(); break;
     case 'newTripOpen': newTrip = true; render(); break;
     case 'newTripCancel': newTrip = false; render(); break;
