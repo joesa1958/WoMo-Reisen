@@ -2,6 +2,9 @@
 
 **Verbindlicher Arbeitsbeginn für Chat und Work:** Zuerst [PROJEKTSTATUS.md](PROJEKTSTATUS.md) und die aktuelle Versionsnummer lesen. Nach Entwicklungsänderungen und relevanten Tests den Projektstatus aktualisieren.
 
+## Optionaler API-Pilot V31
+Die zusätzliche kostenpflichtige direkte API bewertet zunächst ausschließlich offene Texteingänge ohne Anhänge oder Gegenvorschläge der ausgewählten Reise. Die bisherigen beiden ChatGPT-Wege und alle nachfolgenden Regeln bleiben unverändert gültig; insbesondere werden Rückfragen, Routenoperationen und Platz-/Etappenaufgaben weiterhin über diese Wege bearbeitet. Die App prüft die normalisierten API-Pakete mit AiReviews, speichert sie getrennt in Dropbox und nutzt den bestehenden Import. Details und Teststand: PROJEKTSTATUS.md.
+
 ## Grundkonzept
 Anne und Jörg recherchieren unabhängig und parallel mit beliebigen Quellen. Die KI prüft auf manuellen Anstoß oder durch die täglich eingerichtete ChatGPT-Aufgabe (aktuelle Testzeit siehe Projektstatus und tatsächlichen Aufgabenzeitplan). Kein separat abgerechneter KI-API-Aufruf und kein Mac. Die App ist die Entscheidungsinstanz: Keine Route wird durch die KI direkt verändert. Baltikum und Schweden sind alternative Testplanungen, nicht festgelegte Reiseziele. Auch die Auswahl zwischen alternativen Touren bleibt menschliche Entscheidung.
 
