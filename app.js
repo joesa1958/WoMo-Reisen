@@ -851,7 +851,7 @@ function routeReorderHtml(id,T){
 }
 function vRoute(id) {
   const T = view.trips[id], ti = tourInfo(view, T);
-  const chips = [T.start && ti.n ? `${dShort(T.start)} – ${dShort(ti.end)}` : (T.period || (T.start ? 'ab ' + dShort(T.start) : '')), ti.n ? `${ti.n} Nächte · ${T.stations.length} Orte` : '', ti.km ? `${ti.pendingLegs?'Teilstrecke':'ca.'} ${Math.round(ti.km).toLocaleString('de-DE')} km · ${Math.round(ti.h)} h` : '', ti.cost ? `Übernachtung ca. ${eur(ti.cost)}` : '', ti.toll ? `${ti.pendingLegs?'Maut (Teilwert)':'Maut ca.'} ${eur(ti.toll)}` : ''].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
+  const chips = [T.start && ti.n ? `${dShort(T.start)} – ${dShort(ti.end)}` : (T.period || (T.start ? 'ab ' + dShort(T.start) : '')), ti.n ? `${ti.n} Nächte · ${T.stations.length} Orte` : '', ti.km ? `${ti.pendingLegs?'Teilstrecke':'ca.'} ${Math.round(ti.km).toLocaleString('de-DE')} km · ${Math.round(ti.h)} h` : '', ti.cost ? `${T.stations.some(s=>!Number.isFinite((chosenOf(s)||bestCands(view,T,s)[0])?.price))?'Übernachtung (Teilwert)':'Übernachtung ca.'} ${eur(ti.cost)}` : '', ti.toll ? `${ti.pendingLegs?'Maut (Teilwert)':'Maut ca.'} ${eur(ti.toll)}` : ''].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
   const reason = (ti.strong.length || ti.weak.length || ti.warn) ? `<div class="tiny" style="color:#45443F">${ti.strong.length ? 'Stark: ' + esc(ti.strong.join(', ')) : ''}${ti.strong.length && (ti.weak.length || ti.warn) ? ' · ' : ''}${ti.weak.length || ti.warn ? 'Schwach: ' + esc([...ti.weak, ti.warn ? `${ti.warn} lange Etappe${ti.warn > 1 ? 'n' : ''}` : ''].filter(Boolean).join(', ')) : ''}</div>` : '';
   const compact = routeMode === 'kompakt';
   const rows = T.stations.map(S => {
