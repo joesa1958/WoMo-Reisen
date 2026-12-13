@@ -140,7 +140,9 @@ const AiReviews = (function reviewTools(){
   }
   function canDecide(doc,T,R,O){
     if(!R.aiBasis)return true;
-    if(basis(doc,T)!==R.aiBasis)return false;
+    // A selected alternative without operations records only a human decision.
+    if(!Array.isArray(O?.ops))return false;
+    if(O.ops.length&&basis(doc,T)!==R.aiBasis)return false;
     try{options(T,[O]);return true}catch(e){return false}
   }
   return {basis,apply,canDecide};
