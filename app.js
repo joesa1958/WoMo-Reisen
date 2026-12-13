@@ -2,13 +2,13 @@
    Im Code stehen keine persönlichen Daten. Datenformat: siehe DATENFORMAT.md */
 'use strict';
 
-const NUDGE_TXT = 'Bitte im Projekt Reisen & Events App den Eingang von WoMo-Reisen verarbeiten. Lies DATENFORMAT.md und KI-BEWERTUNGEN.md, verwende die direkte Dropbox-Verbindung und lege separate Bewertungsdateien an. Die Route nicht ändern.';
+const NUDGE_TXT = "Bitte bearbeite den Eingang von WoMo-Reisen (Projekt Reisen & Events App). Auch wenn dieser Chat neu ist oder außerhalb des Projekts geöffnet wurde: Lies zuerst PROJEKTSTATUS.md und version.json sowie den aktuellen Stand von main im GitHub-Repository joesa1958/WoMo-Reisen. Lies anschließend dort DATENFORMAT.md, KI-BEWERTUNGEN.md und die relevanten aktuellen Funktionen in app.js und ai-reviews.js. Lies die aktuelle Reisedatei /Apps/Wohnmobil-Checkliste/womo-reisen.json direkt in Dropbox. Bearbeite offene Eingänge und Gegenvorschläge gemäß den Vorgaben, vermeide doppelte Bewertungen und berechne den exakten Basis-Hash. Erzeuge separate validierte Bewertungspakete im vorgesehenen Dropbox-Ordner, prüfe den Upload durch Rücklesen und melde konkrete Fehler. Keine Hauptdatei, Route, Stimmen, Entscheidungen oder Programmdateien ändern. Kein Mac und keine separat abgerechnete KI-API. Wenn nichts zu bewerten ist, keine Dateien erstellen.";
 const NUDGE_URL = 'https://chatgpt.com/';
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
-const APP_VERSION = 29;
+const APP_VERSION = 30;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für KI-Assistent an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -502,7 +502,7 @@ function vEingabe(id) {
     <div class="card" style="overflow:hidden"><div class="between pad" style="padding-bottom:4px"><span class="label" style="padding:0">Zuletzt abgelegt</span><span class="small muted">${waiting ? `${waiting} warte${waiting > 1 ? 'n' : 't'} auf KI-Assistent` : 'alles bewertet'}</span></div>
       ${list || '<div class="empty">Noch nichts abgelegt.</div>'}</div>
     ${todo.length || anyTodo ? `<a class="secondary" href="${NUDGE_URL}" target="_blank" rel="noopener" data-act="nudge" style="min-height:48px">ChatGPT anstoßen${todo.length ? ` (${esc(todo.join(' · '))})` : ''}</a>` : '<span class="secondary off" aria-disabled="true" style="min-height:48px">ChatGPT anstoßen</span>'}
-    <div class="tiny muted" style="text-align:center">Optional sofort: Auftrag kopieren, ChatGPT öffnen und im Projekt Reisen &amp; Events App senden. Ansonsten läuft die KI-Prüfung täglich; fertige Pakete werden beim Öffnen automatisch übernommen.</div>
+    <div class="tiny muted" style="text-align:center">Optional sofort: ChatGPT öffnen, den kopierten Auftrag einfügen und senden. Der Auftrag enthält das Projekt und die aktuellen Arbeitsanweisungen; auch ein neuer Chat kann sich einlesen. Ansonsten läuft die KI-Prüfung täglich; fertige Pakete werden beim Öffnen automatisch übernommen.</div>
     <button class="secondary" data-act="aiImport" style="min-height:48px" ${importingReviews?'disabled':''}>Neue Bewertungen übernehmen</button>
     ${reviewReportHtml()}
     <div class="tiny muted" style="text-align:center">Die Route bleibt unverändert, bis ihr eine Alternative entscheidet.</div>
