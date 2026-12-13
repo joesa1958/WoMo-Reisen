@@ -55,6 +55,8 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
 
 **Position und Kartenlage (V37):** Menschliche App-Operation `stationPlacement` mit aktueller Stationsreihenfolge, gewählter Kandidaten-ID, Zielposition (vor Stations-ID oder null = Ende) und optionalem Koordinatenpaar. Betroffene Etappen werden neu gerechnet; keine KI-Paketoperation.
 
+**Erster Routenvorschlag (V38):** Beim Anlegen einer Reise mit App-Operation `addTrip` und `plan:true` entsteht atomar der offene Eingang `in-plan-<Reise-ID>`. Die App erkennt außerdem fehlende Kartenlagen, Preise, Bewertungen und Etappen aus dem aktuellen Zustand; kein separater dauerhafter Eingang für jede Datenlücke.
+
 **Zuhause:** Jede Route beginnt und endet am Zuhause (`trip.home`, sonst `profile.home`). `legIn` der ersten Station ist die Hinfahrt ab Zuhause, `homeLeg` die Rückfahrt. Alternativen mit Routenvorschlag setzen immer auch `homeLeg`.
 
 **Noten:** Kandidat = (Σ w·s für w>0 − Σ |w|·s für w<0) / Σ w>0, begrenzt auf 0–10. Tour-Note = nach Nächten gewichteter Schnitt der gewählten (sonst besten) Kandidaten.
