@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
-const APP_VERSION = 33;
+const APP_VERSION = 34;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für KI-Assistent an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -20,7 +20,7 @@ function aiTodo(T) {
     + (T.stations || []).reduce((a, s) => a + (s.candidates || []).filter(c => !c.dropped && lastNotC(c.comments)).length, 0);
   if (nCom) out.push(`${nCom} Rückfrage${nCom > 1 ? 'n' : ''}`);
   const nLeer = (T.stations || []).filter(s => !(s.candidates || []).some(c => !c.dropped)).length; if (nLeer) out.push(`${nLeer} ohne Platz`);
-  const nLeg = (T.stations || []).filter(s => s.legIn && /neu$/.test(s.legIn.note || '')).length; if (nLeg) out.push(`${nLeg} Etappe${nLeg > 1 ? 'n' : ''} neu rechnen`);
+  const nLeg = (T.stations || []).filter(s => s.legIn && /neu$/.test(s.legIn.note || '')).length + (T.homeLeg && /neu$/.test(T.homeLeg.note || '') ? 1 : 0); if (nLeg) out.push(`${nLeg} Etappe${nLeg > 1 ? 'n' : ''} neu rechnen`);
   return out;
 }
 const aiTodoAll = () => (view.order || []).some(i => view.trips[i] && aiTodo(view.trips[i]).length);
@@ -147,6 +147,25 @@ function applyRouteOp(T, r) {
     case 'homeLeg': T.homeLeg = r.leg ? clone(r.leg) : null; return;
   }
 }
+/* Nur menschliche Reihenfolgeänderung; keine KI-Anfrage. */
+function moveStation(T,op){
+  if(op.dir!==-1&&op.dir!==1)return false;
+  const i=T.stations.findIndex(s=>s.id===op.s),j=i+op.dir;
+  if(i<0||j<0||j>=T.stations.length||T.stations[j].id!==op.neighbor)return false;
+  const historyId='h-'+op.ts+'-before-move';
+  if(T.history.some(h=>h.id===historyId))return false;
+  const old=T.stations.map(s=>s.id);
+  const oldPrev=new Map(old.map((id,k)=>[id,k?old[k-1]:null]));
+  const before={id:historyId,ts:op.ts,who:op.who,title:'Vor Verschieben: '+T.stations[i].name,lines:[],stations:clone(T.stations),weights:clone(T.weights),homeLeg:T.homeLeg?clone(T.homeLeg):null};
+  const moved=T.stations[i];
+  [T.stations[i],T.stations[j]]=[T.stations[j],T.stations[i]];
+  const pendingLeg=()=>({warn:true,note:'Reihenfolge geändert – KI-Assistent rechnet neu'});
+  T.stations.forEach((s,k)=>{if(oldPrev.get(s.id)!==(k?T.stations[k-1].id:null))s.legIn=pendingLeg();});
+  if(old.at(-1)!==T.stations.at(-1).id)T.homeLeg=pendingLeg();
+  T.history.unshift(before);
+  pushHistory(T,op,moved.name+' verschoben',[String(i+1)+' → '+String(j+1),'Betroffene Etappen werden neu berechnet']);
+  return true;
+}
 function pushHistory(T, op, title, lines) {
   T.history.unshift({ id: 'h-' + op.ts, ts: op.ts, who: op.who, title, lines, stations: clone(T.stations), weights: clone(T.weights), homeLeg: T.homeLeg ? clone(T.homeLeg) : null });
   if (T.history.length > 60) T.history.length = 60;
@@ -175,6 +194,7 @@ function applyOp(doc, op) {
       pushHistory(T, op, `${R.title}: ${op.k} übernommen`, [O.title + (O.effect ? ' · ' + O.effect : '')]);
       return;
     }
+    case 'moveStation': { moveStation(T,op); return; }
     case 'setStation': { const S = findSt(T, op.s); if (!S) return; const before = clone(S); Object.assign(S, op.patch);
       const what = op.patch.ort ? `${S.name}: ${ORT[op.patch.ort]}` : op.patch.status ? `${S.name}: ${({ fest: 'fest', fav: 'Favorit', offen: 'offen' })[op.patch.status]}` : op.patch.nights != null ? `${S.name}: ${op.patch.nights} Nächte (vorher ${before.nights})` : op.patch.chosen ? `${S.name}: Platz gewählt` : `${S.name} geändert`;
       pushHistory(T, op, what, []); return; }
@@ -207,27 +227,28 @@ const chosenOf = S => (S.candidates || []).find(c => c.id === S.chosen) || null;
 function stationScore(doc, T, S) { const C = chosenOf(S); if (C) return candScore(doc, T, C); const best = bestCands(doc, T, S)[0]; return best ? candScore(doc, T, best) : null; }
 function bestCands(doc, T, S) { return (S.candidates || []).filter(c => !c.dropped).map(c => ({ c, s: candScore(doc, T, c) })).sort((a, b) => (b.s ?? -1) - (a.s ?? -1)).map(x => x.c); }
 function tourInfo(doc, T) {
-  let n = 0, ns = 0, km = 0, h = 0, cost = 0, toll = 0, warn = 0; const crit = {};
+  let n = 0, ns = 0, km = 0, h = 0, cost = 0, toll = 0, warn = 0, pendingLegs=0; const crit = {};
+  const addLeg=L=>{if(!L)return;if(/neu$/.test(L.note||'')){pendingLegs++;return;}km+=+L.km||0;h+=+L.h||0;toll+=+L.toll||0;if(L.warn)warn++;};
   const W = weightsOf(doc, T);
   let date = T.start || null; const dates = {};
   T.stations.forEach(S => {
     const nights = +S.nights || 0; dates[S.id] = date ? { from: date, to: addDays(date, nights) } : null; if (date) date = addDays(date, nights);
     n += nights;
-    if (S.legIn) { km += +S.legIn.km || 0; h += +S.legIn.h || 0; toll += +S.legIn.toll || 0; if (S.legIn.warn) warn++; }
+    addLeg(S.legIn);
     const C = chosenOf(S) || bestCands(doc, T, S)[0];
     const sc = candScore(doc, T, C);
     if (sc != null) { ns += nights || 1; S._sc = sc; }
     if (C && C.price) cost += C.price * nights;
     if (C && C.scores) Object.entries(C.scores).forEach(([k, s]) => { if ((W[k] || 0) > 0) { crit[k] = crit[k] || [0, 0]; crit[k][0] += s * (nights || 1); crit[k][1] += nights || 1; } });
   });
-  if (T.stations.length && T.homeLeg) { km += +T.homeLeg.km || 0; h += +T.homeLeg.h || 0; toll += +T.homeLeg.toll || 0; if (T.homeLeg.warn) warn++; }
+  if (T.stations.length) addLeg(T.homeLeg);
   let note = null;
   if (ns) note = T.stations.reduce((a, S) => a + (S._sc != null ? S._sc * ((+S.nights) || 1) : 0), 0) / ns;
   const avg = Object.entries(crit).map(([k, [s, c]]) => ({ k, v: s / c, w: W[k] }));
   const strong = avg.filter(x => x.v >= 8).sort((a, b) => b.w - a.w).slice(0, 3).map(x => critLabel(doc, x.k));
   const weak = avg.filter(x => x.v < 6).sort((a, b) => b.w - a.w).slice(0, 2).map(x => critLabel(doc, x.k));
   const count = { fest: 0, fav: 0, offen: 0 }; T.stations.forEach(S => { count[S.status || 'offen'] = (count[S.status || 'offen'] || 0) + 1; });
-  return { n, km, h, cost, toll, warn, note, strong, weak, dates, count, end: date };
+  return { n, km, h, cost, toll, warn, pendingLegs, note, strong, weak, dates, count, end: date };
 }
 
 /* ---------- Zustand und Abgleich ---------- */
@@ -718,10 +739,23 @@ function vReview(id, rid) {
     ${R.done ? `<div class="card pad small">${esc(R.done.k)} übernommen von ${esc(PEOPLE[R.done.who] || '?')} · ${fmtWhen(R.done.ts)}</div>` : state==='open' && opts && selOf(R) !== '_gv' ? `<div class="row" style="justify-content:flex-end">${decideBtn(id, R)}</div>` : ''}
   </main>${tabs(id, 'bewertung')}</div>`;
 }
-let routeMode = lsGet('routeMode', 'aus'), mapBig = false;
+let routeMode = lsGet('routeMode', 'aus'), mapBig = false, reorderTrip=null;
+function stationMoveButtons(T,S){
+  const i=T.stations.findIndex(s=>s.id===S.id);
+  return [-1,1].map(dir=>{
+    const n=T.stations[i+dir],label=dir===-1?'Nach oben':'Nach unten';
+    return '<button class="secondary round" style="min-height:44px;min-width:44px" data-act="moveStation" data-s="'+esc(S.id)+'" data-neighbor="'+esc(n?.id||'')+'" data-d="'+dir+'" aria-label="'+label+': '+esc(S.name)+'" '+(!n?'disabled':'')+'>'+(dir===-1?'↑':'↓')+'</button>';
+  }).join('');
+}
+function routeReorderHtml(id,T){
+  if(reorderTrip!==id)return '';
+  return '<div class="card pad stack"><div class="between"><b>Reihenfolge ändern</b><button class="secondary round" data-act="reorderToggle">Fertig</button></div>'+
+    T.stations.map((s,i)=>'<div class="between" style="gap:8px"><div style="flex:1;min-width:0"><b>'+String(i+1)+'. '+esc(s.name)+'</b><div class="tiny muted">'+esc(s.nights)+' Nächte'+(s.status==='fest'?' · fest':'')+'</div></div><div class="row" style="gap:4px">'+stationMoveButtons(T,s)+'</div></div>').join('')+
+    '<div class="tiny muted">Pfeile ändern die Route direkt. Keine API-Kosten. Etappen mit neuer Verbindung werden zur Neuberechnung vorgemerkt.</div></div>';
+}
 function vRoute(id) {
   const T = view.trips[id], ti = tourInfo(view, T);
-  const chips = [T.start && ti.n ? `${dShort(T.start)} – ${dShort(ti.end)}` : (T.period || (T.start ? 'ab ' + dShort(T.start) : '')), ti.n ? `${ti.n} Nächte · ${T.stations.length} Orte` : '', ti.km ? `ca. ${Math.round(ti.km).toLocaleString('de-DE')} km · ${Math.round(ti.h)} h` : '', ti.cost ? `Übernachtung ca. ${eur(ti.cost)}` : '', ti.toll ? `Maut ca. ${eur(ti.toll)}` : ''].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
+  const chips = [T.start && ti.n ? `${dShort(T.start)} – ${dShort(ti.end)}` : (T.period || (T.start ? 'ab ' + dShort(T.start) : '')), ti.n ? `${ti.n} Nächte · ${T.stations.length} Orte` : '', ti.km ? `${ti.pendingLegs?'Teilstrecke':'ca.'} ${Math.round(ti.km).toLocaleString('de-DE')} km · ${Math.round(ti.h)} h` : '', ti.cost ? `Übernachtung ca. ${eur(ti.cost)}` : '', ti.toll ? `${ti.pendingLegs?'Maut (Teilwert)':'Maut ca.'} ${eur(ti.toll)}` : ''].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
   const reason = (ti.strong.length || ti.weak.length || ti.warn) ? `<div class="tiny" style="color:#45443F">${ti.strong.length ? 'Stark: ' + esc(ti.strong.join(', ')) : ''}${ti.strong.length && (ti.weak.length || ti.warn) ? ' · ' : ''}${ti.weak.length || ti.warn ? 'Schwach: ' + esc([...ti.weak, ti.warn ? `${ti.warn} lange Etappe${ti.warn > 1 ? 'n' : ''}` : ''].filter(Boolean).join(', ')) : ''}</div>` : '';
   const compact = routeMode === 'kompakt';
   const rows = T.stations.map(S => {
@@ -749,9 +783,12 @@ function vRoute(id) {
     <div class="between" style="align-items:flex-end"><span class="b">${esc(T.name)}</span>${ti.note != null ? `<span class="small muted">Tour-Note <b style="color:var(--accent);font-size:18px">${num1(ti.note)}</b></span>` : ''}</div>
     ${reason}
     <div class="chips">${chips}</div>
+    ${ti.pendingLegs?'<div class="tiny muted">⚠ '+ti.pendingLegs+' Etappe(n) neu zu berechnen. Kilometer, Fahrzeit und Maut sind noch unvollständig.</div>':''}
     <div id="map" class="${mapBig ? 'big' : ''}"></div>
     <div class="between"><div class="seg" style="flex:1"><button class="${compact ? 'on' : ''}" data-act="mode" data-m="kompakt">Kompakt</button><button class="${compact ? '' : 'on'}" data-act="mode" data-m="aus">Ausführlich</button></div><button class="secondary round" data-act="mapBig" style="margin-left:8px">${mapBig ? 'Karte klein' : 'Karte groß'}</button></div>
     <div class="tiny muted"><b style="color:var(--accent)">${ti.count.fest}</b> fest · <b>${ti.count.fav}</b> Favorit · <b>${ti.count.offen}</b> offen${ti.warn ? ` · ⚠ ${ti.warn} Hinweis${ti.warn > 1 ? 'e' : ''}` : ''}</div>
+    ${T.stations.length>1&&reorderTrip!==id?'<button class="secondary" data-act="reorderToggle" style="min-height:44px">Reihenfolge ändern ↑↓</button>':''}
+    ${routeReorderHtml(id,T)}
     <div class="tl">${allRows || '<div class="card empty">Noch keine Stationen. Ideen in die Eingabe legen – KI-Assistent baut daraus einen ersten Vorschlag.</div>'}</div>
     ${T.notes ? `<div class="card pad small" style="white-space:pre-wrap">${esc(T.notes)}</div>` : ''}
   </main>${tabs(id, 'route')}</div>`;
@@ -786,12 +823,13 @@ function vStation(id, sid) {
     <div class="card pad stack" style="gap:8px"><div class="between"><span class="b">Ort</span><span class="tiny muted">Campingplatz wählt ihr unten</span></div>
       <div class="seg" style="grid-template-columns:repeat(3,minmax(0,1fr))">${['offen', 'ok', 'optional'].map(k => `<button class="${(S.ort || 'offen') === k ? 'on' : ''}" data-act="ort" data-o="${k}">${k === 'offen' ? 'offen' : k === 'ok' ? 'bestätigt' : 'optional'}</button>`).join('')}</div>
       <div class="tiny muted">${(S.ort || 'offen') === 'ok' ? 'Bestätigt: KI-Assistent schlägt diesen Ort nicht mehr zum Streichen vor.' : (S.ort === 'optional') ? 'Optional: bleibt in der Route, kann bei Zeitmangel entfallen.' : 'Offen: Vorschlag, noch nicht entschieden.'}</div>
+      <div class="between"><span class="small">Position in der Route · ${T.stations.indexOf(S)+1}/${T.stations.length}</span><div class="row" style="gap:4px">${stationMoveButtons(T,S)}</div></div>
       <button class="secondary danger" data-act="delStation" style="min-height:40px">Ort aus der Route entfernen</button></div>
     ${S.note ? `<div class="card pad small" style="white-space:pre-wrap">${esc(S.note)}</div>` : ''}
     ${cands.map((c, i) => ccard(c, i === 0)).join('') || '<div class="card empty">Noch keine Kandidaten.</div>'}
     <div class="card pad between"><span>Nächte</span><span class="stepper"><button data-act="nights" data-d="-1" aria-label="weniger">−</button><b style="font-size:18px">${S.nights}</b><button data-act="nights" data-d="1" aria-label="mehr">+</button></span></div>
     ${dropped.length ? `<div class="tiny muted">Verworfen: ${dropped.map(c => `<button class="toplink tiny" data-act="drop" data-c="${c.id}" style="min-height:28px;padding:0 2px">${esc(c.name)} ↺</button>`).join(' ')}</div>` : ''}
-    <div class="tiny muted" style="text-align:center">Änderungen rechnen Daten, km und Tour-Note sofort neu.</div>
+    <div class="tiny muted" style="text-align:center">Nächte und Termine werden sofort angepasst. Geänderte Fahretappen werden zur Neuberechnung markiert.</div>
   </main>${tabs(id, 'route')}</div>`;
 }
 function vVerlauf(id) {
@@ -990,6 +1028,13 @@ document.addEventListener('click', async e => {
     }
     case 'delInbox': { const x = view.trips[id].inbox.find(y => y.id === el.dataset.i); if (x && confirm(`„${x.text.slice(0, 60)}${x.text.length > 60 ? '…' : ''}“ löschen?${x.status === 'bewertet' ? '\n\nDie Bewertung dazu bleibt erhalten.' : ''}`)) { commit({ t: 'delInbox', trip: id, id: x.id }); toast('Gelöscht'); } break; }
     case 'delTrip': { const T = view.trips[id]; if (confirm(`Reise „${T.name}“ wirklich komplett löschen?`) && confirm('Ganz sicher? Route, Eingang, Bewertungen und Verlauf werden gelöscht.')) { commit({ t: 'delTrip', trip: id }); location.hash = '#/'; toast('Reise gelöscht'); } break; }
+    case 'reorderToggle': reorderTrip=reorderTrip===id?null:id; render(); break;
+    case 'moveStation': {
+      const T=view.trips[id],dir=Number(el.dataset.d),i=T?.stations.findIndex(s=>s.id===el.dataset.s);
+      if(!T||el.disabled||i<0||![-1,1].includes(dir)||T.stations[i+dir]?.id!==el.dataset.neighbor)break;
+      commit({t:'moveStation',trip:id,s:el.dataset.s,dir,neighbor:el.dataset.neighbor});
+      toast('Routenpunkt verschoben'); break;
+    }
     case 'mode': routeMode = el.dataset.m; lsSet('routeMode', routeMode); render(); break;
     case 'mapBig': mapBig = !mapBig; render(); break;
     case 'allCrit': showAll[el.dataset.c] = !showAll[el.dataset.c]; render(); break;
