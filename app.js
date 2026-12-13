@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
-const APP_VERSION = 35;
+const APP_VERSION = 36;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für KI-Assistent an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -102,7 +102,7 @@ function reviewStateHtml(T,R){
   const state=reviewState(T,R);
   if(state==='waiting')return '<div class="pill p-warn">Gegenvorschlag / erneute Prüfung · wartet auf KI-Bewertung</div>';
   if(state==='replaced')return '<div class="pill p-grey">Durch neuere Bewertung ersetzt</div>';
-  if(state==='open'&&R.aiBasis&&AiReviews.basis(view,T)!==R.aiBasis)return '<div class="tiny muted">Planungsgrundlage geändert. Eine Auswahl ohne Routenänderung bleibt möglich; frühere Kosten, Noten und Termine sind ggf. nicht mehr aktuell.</div>';
+  if(state==='open'&&R.aiBasis&&AiReviews.basis(view,T)!==R.aiBasis)return '<div class="tiny muted">Planungsgrundlage geändert; frühere Kosten, Noten und Termine können abweichen.</div>';
   return '';
 }
 const findSt = (T, id) => T.stations.find(s => s.id === id);
@@ -166,6 +166,60 @@ function moveStation(T,op){
   pushHistory(T,op,moved.name+' verschoben',[String(i+1)+' → '+String(j+1),'Betroffene Etappen werden neu berechnet']);
   return true;
 }
+/* Deterministic local completion for unstructured, named campsite choices.
+   Never infer deletion, a booking, prices, coordinates or ratings from prose. */
+function campDecisionPlan(T,R,O){
+  if(!Array.isArray(O?.ops)||O.ops.length)return null;
+  const title=String(O.title||'').trim();
+  if(/\b(?:nicht\s+übernehmen|unverändert|verzichten|auslassen|ablehnen)\b/i.test(title))return null;
+  const parts=title.split(',').map(s=>s.trim());
+  if(parts.length!==2||parts.some(s=>!s||s.length>160)||!/[\p{L}]/u.test(parts[1]))return null;
+  const [camp,place]=parts;
+  const norm=s=>String(s||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/ł/g,'l').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const links=optionSources(T,R,O).filter(s=>(' '+norm(s.title)+' ').includes(' '+norm(camp)+' '));
+  if(!links.length||!/(camp|stellplatz|wohnmobilpark|pincamp|caravan|camper)/i.test(camp+' '+links.map(s=>s.title+' '+s.url).join(' ')))return null;
+  const same=(T.stations||[]).filter(s=>norm(s.name)===norm(place)||(s.candidates||[]).some(c=>norm(c.name)===norm(camp)));
+  const existing=same.find(s=>s.status!=='fest')||null;
+  const booked=same.find(s=>s.status==='fest'&&(s.candidates||[]).some(c=>c.id===s.chosen&&norm(c.name)===norm(camp)));
+  if(booked)return {mode:'already',station:booked.id,camp,place,links};
+  if(existing){
+    const c=(existing.candidates||[]).find(c=>norm(c.name)===norm(camp));
+    if(c?.hardFail||c?.dropped)return {mode:'conflict'};
+    return {mode:'choose',station:existing.id,candidate:c?.id||null,camp,place,links};
+  }
+  // Prefer a named existing comparison point, otherwise append; no existing stop is removed.
+  const context=' '+norm([O.effect,O.note].join(' '))+' ';
+  const anchor=(T.stations||[]).find(s=>norm(s.name).length>=4&&context.includes(' '+norm(s.name)+' '));
+  return {mode:'insert',before:anchor?.id||same[0]?.id||null,camp,place,links};
+}
+function completeCampDecision(T,R,O,op,plan){
+  if(!plan||plan.mode==='conflict')return false;
+  if(plan.mode==='already')return true;
+  const idPart=String(op.ts)+'-'+String(op.who)+'-'+R.id.slice(-20)+'-'+O.k;
+  const sid='s-decision-'+idPart,cid='c-decision-'+idPart;
+  if(!/^[a-zA-Z0-9_-]+$/.test(idPart)||T.stations.some(s=>s.id===sid||(s.candidates||[]).some(c=>c.id===cid)))return false;
+  const unknown=()=>({warn:true,note:'Campingplatzentscheidung – KI-Assistent rechnet neu'});
+  const cand={id:cid,name:plan.camp,place:plan.place,price:null,scores:{},summary:[O.effect,O.note].filter(Boolean).join('\n'),clarify:['Lage, Stellplatz, Zufahrt und Preis prüfen'],links:plan.links.map(s=>({title:s.title,url:s.url}))};
+  const old=clone(T.stations),oldHome=T.homeLeg?clone(T.homeLeg):null;
+  if(plan.mode==='choose'){
+    const s=findSt(T,plan.station);
+    if(!s||s.status==='fest')return false;
+    const c=plan.candidate&&(s.candidates||[]).find(c=>c.id===plan.candidate);
+    if(plan.candidate&&(!c||c.hardFail||c.dropped))return false;
+    if(!c)(s.candidates||(s.candidates=[])).push(cand);
+    s.chosen=c?c.id:cid;s.status='fav';
+    if(s.ort!=='ok')s.ort='ok';
+    const i=T.stations.indexOf(s);s.legIn=unknown();
+    if(T.stations[i+1])T.stations[i+1].legIn=unknown();else T.homeLeg=unknown();
+  }else if(plan.mode==='insert'){
+    const i=plan.before?T.stations.findIndex(s=>s.id===plan.before):T.stations.length;
+    if(i<0)return false;
+    T.stations.splice(i,0,{id:sid,name:plan.place,nights:1,ort:'ok',status:'fav',chosen:cid,note:'Aufenthaltsdauer vorläufig: 1 Nacht. Aus Entscheidung übernommen; frei anpassbar.',legIn:unknown(),candidates:[cand]});
+    if(T.stations[i+1])T.stations[i+1].legIn=unknown();else T.homeLeg=unknown();
+  }else return false;
+  T.history.unshift({id:'h-'+op.ts+'-before-decision',ts:op.ts,who:op.who,title:'Vor Campingplatzentscheidung',lines:[],stations:old,weights:clone(T.weights),homeLeg:oldHome});
+  return true;
+}
 function pushHistory(T, op, title, lines) {
   T.history.unshift({ id: 'h-' + op.ts, ts: op.ts, who: op.who, title, lines, stations: clone(T.stations), weights: clone(T.weights), homeLeg: T.homeLeg ? clone(T.homeLeg) : null });
   if (T.history.length > 60) T.history.length = 60;
@@ -189,9 +243,12 @@ function applyOp(doc, op) {
     case 'decide': {
       const R = T.reviews.find(x => x.id === op.r); if (!R || reviewState(T,R)!=='open') return;
       const O = (R.options || []).find(o => o.k === op.k); if (!O || !AiReviews.canDecide(doc, T, R, O)) return;
-      (O.ops || []).forEach(r => applyRouteOp(T, r));
+      const plan=campDecisionPlan(T,R,O);
+      if(plan){
+        if(!completeCampDecision(T,R,O,op,plan))return;
+      }else (O.ops || []).forEach(r => applyRouteOp(T, r));
       R.done = { k: op.k, who: op.who, ts: op.ts };
-      pushHistory(T, op, `${R.title}: ${op.k} übernommen`, [O.title + (O.effect ? ' · ' + O.effect : '')]);
+      pushHistory(T, op, `${R.title}: ${op.k} übernommen`, [O.title + (O.effect ? ' · ' + O.effect : ''),...(plan?.mode==='insert'?['Campingplatz in Route eingefügt; zunächst 1 Nacht.']:plan?['Campingplatz in Route übernommen.']:[])]);
       return;
     }
     case 'moveStation': { moveStation(T,op); return; }
@@ -588,7 +645,7 @@ function apiContext(d,T,work=[]){
       const r=T.reviews.find(x=>x.id===w.re);
       return {inbox:w.id,review:r?{id:r.id,title:r.title,summary:r.summary,facts:r.facts,recommendation:r.recommendation,sources:r.sources,options:r.options,comments:r.comments||[]}:null};
     }),
-    requestedFormat:{followups:'Für jeden Folgeauftrag die verknüpfte frühere Bewertung anhand des neuen Texts und aktuellen Reisestands neu bewerten; unterschiedliche frühere Bewertungen getrennt halten. Keine alte Entscheidung übernehmen.',operations:'Nur belegte, geprüfte Routenänderungen als Vorschläge in options.ops, niemals direkt ausführen. Unbekannte Etappenwerte nicht erfinden. Bestätigte Orte und gebuchte Plätze schützen.',allowedOperations:['insert','remove','replace','nights','patch','addCand','choose','homeLeg']},
+    requestedFormat:{followups:'Für jeden Folgeauftrag die verknüpfte frühere Bewertung anhand des neuen Texts und aktuellen Reisestands neu bewerten; unterschiedliche frühere Bewertungen getrennt halten. Keine alte Entscheidung übernehmen.',operations:'Jede positive Alternative mit Auswirkung auf die Route muss umsetzbare Routenoperationen in options.ops enthalten. Keine leeren ops bei Campingplatzauswahl, sofern eine Route angepasst werden soll. Belegte Angaben verwenden, keine unbekannten Etappenwerte erfinden. Bestätigte Orte und gebuchte Plätze schützen. Nur Vorschläge, niemals direkt ausführen.',allowedOperations:['insert','remove','replace','nights','patch','addCand','choose','homeLeg']},
     trip:{name:T.name,period:T.period,start:T.start,notes:T.notes,weights:T.weights,crit:T.crit,homeLeg:T.homeLeg,
     stations:(T.stations||[]).map(s=>({id:s.id,name:s.name,nights:s.nights,ort:s.ort,status:s.status,chosen:s.chosen,lat:s.lat,lon:s.lon,cc:s.cc,legIn:s.legIn,note:s.note,tags:s.tags,
     candidates:(s.candidates||[]).map(c=>({id:c.id,name:c.name,place:c.place,price:c.price,scores:c.scores,summary:c.summary,hardFail:c.hardFail,dropped:c.dropped}))}))}};
@@ -692,6 +749,8 @@ function decideBtn(id, R) {
   const k = selOf(R); if (!k) return `<span class="small muted">Alternative antippen</span>`; if (k === '_gv') return '';
   const O=(R.options||[]).find(o=>o.k===k);
   if(!O||!AiReviews.canDecide(view,view.trips[id],R,O))return `<span class="stack"><span class="tiny muted">Diese Routenänderung muss auf dem aktuellen Plan geprüft werden.</span><button class="secondary round" data-act="aiRecheck" data-r="${esc(R.id)}">Erneut bewerten</button></span>`;
+  const plan=campDecisionPlan(view.trips[id],R,O);
+  if(plan?.mode==='conflict')return '<span class="small muted">Dieser Campingplatz wurde ausgeschlossen. Bitte einen anderen Platz wählen oder den Ausschluss in der Route prüfen.</span>';
   const mineVoted = (R.votes || {})[me()] === k;
   return `<span class="row" style="gap:6px">${mineVoted ? '' : `<button class="secondary round" data-act="vote" data-r="${R.id}" data-k="${esc(k)}">${esc(k)} vorschlagen</button>`}<button class="primary round" data-act="decide" data-r="${R.id}" data-k="${esc(k)}">${esc(k)} entscheiden</button></span>`;
 }
@@ -1058,10 +1117,11 @@ document.addEventListener('click', async e => {
       const fresh = view.trips[id], review = fresh && fresh.reviews.find(x => x.id === el.dataset.r), option = review && (review.options || []).find(o => o.k === el.dataset.k);
       if (!review || reviewState(fresh,review)!=='open' || !option || !AiReviews.canDecide(view, fresh, review, option)) { toast('Bewertung nicht mehr aktuell – bitte neu bewerten'); break; }
       if (store.status !== 'ok' || store.pending.length) { toast('Bitte erst Dropbox abgleichen'); break; }
-      if(review.aiBasis&&AiReviews.basis(view,fresh)!==review.aiBasis&&Array.isArray(option.ops)&&!option.ops.length&&!confirm('Die Planungsgrundlage wurde inzwischen geändert. Diese Auswahl speichert nur eure Entscheidung, ohne die Route zu ändern. Frühere Kosten, Noten und Termine können abweichen. Trotzdem entscheiden?'))break;
+      const plan=campDecisionPlan(fresh,review,option);
+      if(plan?.mode==='conflict'){toast('Campingplatz ausgeschlossen – bitte prüfen');break;}
        const other = (review.votes || {})[me() === 'J' ? 'A' : 'J'];
       if (other && other !== O.k && !confirm(`${me() === 'J' ? 'Anne' : 'Jörg'} hat ${other} vorgeschlagen. Trotzdem „${O.k} – ${O.title}“ entscheiden?`)) break;
-      commit({ t: 'decide', trip: id, r: review.id, k: option.k }); await sync(true); const saved = store.base.trips[id]?.reviews?.find(x => x.id === review.id); toast(saved?.done?.k === option.k ? ((option.ops||[]).length?`${option.k} übernommen – Route aktualisiert`:`${option.k} übernommen – Route unverändert`) : 'Entscheidung nicht gespeichert – bitte prüfen'); break;
+      commit({ t: 'decide', trip: id, r: review.id, k: option.k }); await sync(true); const saved = store.base.trips[id]?.reviews?.find(x => x.id === review.id); toast(saved?.done?.k === option.k ? ((option.ops||[]).length||plan?`${option.k} übernommen – Route aktualisiert`:`${option.k} übernommen – Route unverändert`) : 'Entscheidung nicht gespeichert – bitte prüfen'); break;
     }
     case 'delInbox': { const x = view.trips[id].inbox.find(y => y.id === el.dataset.i); if (x && confirm(`„${x.text.slice(0, 60)}${x.text.length > 60 ? '…' : ''}“ löschen?${x.status === 'bewertet' ? '\n\nDie Bewertung dazu bleibt erhalten.' : ''}`)) { commit({ t: 'delInbox', trip: id, id: x.id }); toast('Gelöscht'); } break; }
     case 'delTrip': { const T = view.trips[id]; if (confirm(`Reise „${T.name}“ wirklich komplett löschen?`) && confirm('Ganz sicher? Route, Eingang, Bewertungen und Verlauf werden gelöscht.')) { commit({ t: 'delTrip', trip: id }); location.hash = '#/'; toast('Reise gelöscht'); } break; }
