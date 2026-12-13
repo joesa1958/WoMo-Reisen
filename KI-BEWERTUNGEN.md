@@ -8,6 +8,9 @@ Die zusätzliche kostenpflichtige direkte API unterstützt offene Text- und verk
 ## Lokale Übernahme benannter Campingplatzalternativen (V36)
 Die App kann ältere Alternativen mit eindeutigem Campingplatznamen, Ort und zugehörigen Quellen auch ohne vorbereitete ops bei der menschlichen Entscheidung übernehmen. Vorhandener passender Ort/Platz wird verwendet, andernfalls neuer Ort vor genanntem Vergleichsort oder am Ende mit einer vorläufigen Nacht eingefügt. Keine Löschung anderer Orte, keine Buchung, keine erfundenen Daten, keine KI-Anfrage. Dies ersetzt nicht die Pflicht, für neue routenwirksame Alternativen vollständige strukturierte Operationen zu liefern.
 
+## Position und Kartenlage ab V37
+Neue routenwirksame Alternativen benötigen die exakte ID der Ziel-/Vergleichsstation und verifizierte Koordinaten neuer Plätze (lat/lon). Keine erfundenen Koordinaten. Zusammengesetzte Ortsnamen beachten. Fehlende Lage und Position können die Nutzer direkt in der Station ergänzen; Karte kennzeichnet Lücken.
+
 ## Grundkonzept
 Anne und Jörg recherchieren unabhängig und parallel mit beliebigen Quellen. Die KI prüft auf manuellen Anstoß oder durch die täglich eingerichtete ChatGPT-Aufgabe (aktuelle Testzeit siehe Projektstatus und tatsächlichen Aufgabenzeitplan). Kein separat abgerechneter KI-API-Aufruf und kein Mac. Die App ist die Entscheidungsinstanz: Keine Route wird durch die KI direkt verändert. Baltikum und Schweden sind alternative Testplanungen, nicht festgelegte Reiseziele. Auch die Auswahl zwischen alternativen Touren bleibt menschliche Entscheidung.
 
