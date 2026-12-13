@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
-const APP_VERSION = 27;
+const APP_VERSION = 28;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für KI-Assistent an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -360,7 +360,8 @@ function reviewToken(R){
   return R.aiPackage||c?.id?(R.aiPackage||'')+'|'+(c?.id||''):'';
 }
 function reviewSeenKey(id,R){return 'seenReview-'+me()+'-'+id+'-'+R.id;}
-function reviewUnread(id,R){const token=reviewToken(R);return !!token&&lsGet(reviewSeenKey(id,R),'')!==token;}
+// Nur tatsächlich offene Bewertungen als neu markieren; erledigte oder ersetzte bleiben im Verlauf.
+function reviewUnread(id,R){const T=view.trips[id];if(!T||reviewState(T,R)!=='open')return false;const token=reviewToken(R);return !!token&&lsGet(reviewSeenKey(id,R),'')!==token;}
 function markReviewSeen(id,R){const token=reviewToken(R);if(token)lsSet(reviewSeenKey(id,R),token);}
 async function dbxUpload(doc, rev) {
   const mode = rev ? { '.tag': 'update', update: rev } : { '.tag': 'add' };
