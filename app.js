@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
-const APP_VERSION = 25;
+const APP_VERSION = 26;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für KI-Assistent an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -91,6 +91,19 @@ function ensure(doc) {
   });
   return doc;
 }
+function reviewState(T,R) {
+  if(R.done)return 'done';
+  const linked=(T.inbox||[]).filter(i=>i.re===R.id);
+  if(linked.some(i=>i.status!=='bewertet'))return 'waiting';
+  if(linked.some(i=>i.status==='bewertet'&&i.review&&i.review!==R.id&&T.reviews.some(x=>x.id===i.review)))return 'replaced';
+  return 'open';
+}
+function reviewStateHtml(T,R){
+  const state=reviewState(T,R);
+  if(state==='waiting')return '<div class="pill p-warn">Gegenvorschlag / erneute Prüfung · wartet auf KI-Bewertung</div>';
+  if(state==='replaced')return '<div class="pill p-grey">Durch neuere Bewertung ersetzt</div>';
+  return '';
+}
 const findSt = (T, id) => T.stations.find(s => s.id === id);
 const ORT = { offen: 'Ort offen', ok: 'Ort bestätigt', optional: 'optional' };
 /* Zuhause: Start und Ende jeder Route (Adresse nur in der Dropbox, Stammprofil profile.home; pro Reise abweichend T.home) */
@@ -152,9 +165,9 @@ function applyOp(doc, op) {
     case 'setCrit': T.crit = T.crit || {}; if (op.on == null) delete T.crit[op.key]; else T.crit[op.key] = !!op.on; return;
     case 'addInbox': if (!T.inbox.some(x => x.id === op.item.id)) T.inbox.unshift(op.item); return;
     case 'delInbox': T.inbox = T.inbox.filter(x => x.id !== op.id); return;
-    case 'vote': { const R = T.reviews.find(x => x.id === op.r); if (R && !R.done) { R.votes = R.votes || {}; R.votes[op.who] = op.k; } return; }
+    case 'vote': { const R = T.reviews.find(x => x.id === op.r); if (R && reviewState(T,R)==='open') { R.votes = R.votes || {}; R.votes[op.who] = op.k; } return; }
     case 'decide': {
-      const R = T.reviews.find(x => x.id === op.r); if (!R || R.done) return;
+      const R = T.reviews.find(x => x.id === op.r); if (!R || reviewState(T,R)!=='open') return;
       const O = (R.options || []).find(o => o.k === op.k); if (!O || !AiReviews.canDecide(doc, T, R, O)) return;
       (O.ops || []).forEach(r => applyRouteOp(T, r));
       R.done = { k: op.k, who: op.who, ts: op.ts };
@@ -412,7 +425,7 @@ function route() {
 }
 const topHdr = (href, label, title, sub = '', right = '') => `<header class="top"><div class="bar"><a class="back" href="${href}">‹ ${esc(label)}</a>${right}</div><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</header>`;
 function tabs(id, on) {
-  const T = view.trips[id]; const nb = T.reviews.filter(r => !r.done).length;
+  const T = view.trips[id]; const nb = T.reviews.filter(r => reviewState(T,r)==='open').length;
   const t = (k, href, ic, label, badge) => `<a class="${on === k ? 'on' : ''}" href="#/r/${id}/${href}"><span class="ic">${ic}${badge ? `<span class="badge">${badge}</span>` : ''}</span>${label}</a>`;
   return `<nav class="tabs">${t('eingabe', 'eingabe', I.pen, 'Eingabe')}${t('bewertung', 'bewertung', I.star, 'Bewertung', nb)}${t('route', 'route', I.route, 'Route')}</nav>`;
 }
@@ -442,7 +455,7 @@ function vHome() {
   const trips = view.order.map(id => ({ id, T: view.trips[id] }));
   const cards = trips.map(({ id, T }) => {
     const ti = tourInfo(view, T); const tot = Math.max(1, T.stations.length);
-    const waiting = T.inbox.filter(x => x.status !== 'bewertet').length, open = T.reviews.filter(r => !r.done).length, unread=T.reviews.filter(r=>reviewUnread(id,r)).length;
+    const waiting = T.inbox.filter(x => x.status !== 'bewertet').length, open = T.reviews.filter(r => reviewState(T,r)==='open').length, unread=T.reviews.filter(r=>reviewUnread(id,r)).length;
     const path = T.stations.length ? T.stations.filter((s, i) => i === 0 || i === T.stations.length - 1 || s.nights >= 3).map(s => s.name).join(' → ') : 'Noch keine Stationen';
     return `<div style="position:relative"><a class="card tripcard" href="#/r/${id}/route"><div class="ph">${(() => { const f = tripCountries(view, T); return f.length ? `<div class="flags" aria-label="Länder: ${esc(f.join(', '))}">${f.map(cc => `<span>${flagOf(cc)}</span>`).join('')}</div>` : ''; })()}${unread||open ? `<span class="pill p-bad" style="top:10px;right:10px;font-size:12px">${unread ? unread+' neu' : open+' offen'}</span>` : ''}${waiting ? `<span class="pill" style="left:10px;bottom:10px;background:rgba(255,255,255,.92);color:var(--warn);font-size:12px">${waiting} Eintr${waiting > 1 ? 'äge warten' : 'ag wartet'} auf KI-Assistent</span>` : ''}</div>
       <div class="pad stack" style="gap:6px"><div class="between"><span style="font-size:19px;font-weight:700">${esc(T.name)}</span><span class="small muted">${esc(T.period || '')}</span></div>
@@ -495,6 +508,7 @@ function votesHtml(R) {
   return `<div class="row tiny" style="gap:6px;flex-wrap:wrap">${v.A ? `<span class="pill p-anne">Vorschlag Anne: ${esc(v.A)}</span>` : ''}${v.J ? `<span class="pill p-joerg">Vorschlag Jörg: ${esc(v.J)}</span>` : ''}${differ ? '<span class="pill p-warn" style="margin-left:auto">unterschiedlich – bitte absprechen</span>' : ''}</div>`;
 }
 function decideBtn(id, R) {
+  if(reviewState(view.trips[id],R)!=='open')return '';
   if (R.aiBasis && AiReviews.basis(view, view.trips[id]) !== R.aiBasis) return `<button class="secondary round" data-act="aiRecheck" data-r="${esc(R.id)}">Erneut bewerten</button>`;
   const k = selOf(R); if (!k) return `<span class="small muted">Alternative antippen</span>`; if (k === '_gv') return '';
   const mineVoted = (R.votes || {})[me()] === k;
@@ -505,28 +519,29 @@ function eTile(R) { return `<button class="opt ${selOf(R) === '_gv' ? 'sel' : ''
 function counterForm(R) { return `<form class="stack" data-act="counter" data-r="${R.id}" style="gap:6px"><label class="vh" for="ct-${R.id}">Gegenvorschlag</label><textarea id="ct-${R.id}" rows="3" placeholder="Euer Gegenvorschlag – z. B. andere Reihenfolge, andere Orte, mehr Nächte …"></textarea><button class="primary round" style="align-self:flex-end">Gegenvorschlag ablegen</button></form>`; }
 function vBewertung(id) {
   const T = view.trips[id];
-  const open = T.reviews.filter(r => !r.done), done = T.reviews.filter(r => r.done).slice(0, 10);
+  const open = T.reviews.filter(r => reviewState(T,r)==='open'), waiting=T.reviews.filter(r=>reviewState(T,r)==='waiting'), done = T.reviews.filter(r => ['done','replaced'].includes(reviewState(T,r))).slice(0, 10);
   const card = R => {
-    const opts = (R.options || []).map(o => `<button class="opt ${selOf(R) === o.k ? 'sel' : ''}" data-act="sel" data-r="${R.id}" data-k="${esc(o.k)}"><span class="k">${esc(o.k)}</span><span class="t">${esc(o.title)}${o.rec ? ' <b style="color:var(--accent)">★</b>' : ''}</span></button>`).join('') + (R.options && R.options.length ? eTile(R) : '');
+    const opts = reviewState(T,R)!=='open'?'':(R.options || []).map(o => `<button class="opt ${selOf(R) === o.k ? 'sel' : ''}" data-act="sel" data-r="${R.id}" data-k="${esc(o.k)}"><span class="k">${esc(o.k)}</span><span class="t">${esc(o.title)}${o.rec ? ' <b style="color:var(--accent)">★</b>' : ''}</span></button>`).join('') + (R.options && R.options.length ? eTile(R) : '');
     return `<div class="card pad stack"><div class="between" style="align-items:flex-start"><div><div class="b">${esc(R.title)} ${reviewUnread(id,R)?'<span class="pill p-ok">Neu</span>':''}</div><div class="tiny muted">${R.who ? esc(PEOPLE[R.who]) + ' · ' : ''}bewertet ${fmtWhen(R.ts)}</div></div>${verdictPill(R.verdict)}</div>
       ${R.noteBefore != null ? `<div class="small">Tour-Note <b>${num1(R.noteBefore)} → ${num1(R.noteAfter)}</b>${R.cost ? ` · ${esc(R.cost)}` : ''}</div>` : ''}
       ${R.summary ? `<div class="small muted">${esc(R.summary)}</div>` : ''}
       ${(R.comments || []).length ? `<div class="comments">${R.comments.slice(-3).map(c => `<div><b>${esc(PEOPLE[c.who] || '?')}:</b> ${esc(c.text)}</div>`).join('')}</div>` : ''}
+      ${reviewStateHtml(T,R)}
       ${opts ? `<div class="opts">${opts}</div>${votesHtml(R)}` : ''}
       <div class="between" style="flex-wrap:wrap;gap:8px"><a href="#/r/${id}/bewertung/${R.id}" class="small" style="text-decoration:none">Prüfbericht ›</a>${opts ? decideBtn(id, R) : ''}</div></div>`;
   };
-  return `<div class="screen">${topHdr('#/', 'Reisen', 'Bewertung', open.length ? `${open.length} offen · vorschlagen oder direkt entscheiden` : 'Keine offenen Bewertungen')}
-  <main class="content">${critLink(id, 'b')}${open.map(card).join('') || '<div class="card empty">Nichts zu entscheiden. Neue Ideen in die Eingabe legen und ChatGPT anstoßen.</div>'}
-  ${done.length ? `<div class="label">Erledigt</div><div class="card">${done.map(R => `<a class="entry" href="#/r/${id}/bewertung/${R.id}" style="text-decoration:none;color:inherit"><span class="txt"><b>${esc(R.title)}</b> ${reviewUnread(id,R)?'<span class="pill p-ok">Neu</span>':''}<br><span class="tiny muted">${esc(R.done.k)} übernommen von ${esc(PEOPLE[R.done.who] || '?')} · ${fmtWhen(R.done.ts)}</span></span>${I.chev}</a>`).join('')}</div>` : ''}
+  return `<div class="screen">${topHdr('#/', 'Reisen', 'Bewertung', open.length||waiting.length ? `${open.length} entscheidbar · ${waiting.length} wartet auf KI` : 'Keine offenen Bewertungen')}
+  <main class="content">${critLink(id, 'b')}${[...open,...waiting].map(card).join('') || '<div class="card empty">Nichts zu entscheiden. Neue Ideen in die Eingabe legen oder den täglichen KI-Lauf abwarten.</div>'}
+  ${done.length ? `<div class="label">Erledigt</div><div class="card">${done.map(R => `<a class="entry" href="#/r/${id}/bewertung/${R.id}" style="text-decoration:none;color:inherit"><span class="txt"><b>${esc(R.title)}</b> ${reviewUnread(id,R)?'<span class="pill p-ok">Neu</span>':''}<br><span class="tiny muted">${R.done?esc(R.done.k)+' übernommen von '+esc(PEOPLE[R.done.who]||'?')+' · '+fmtWhen(R.done.ts):'Durch neuere Bewertung ersetzt'}</span></span>${I.chev}</a>`).join('')}</div>` : ''}
   </main>${tabs(id, 'bewertung')}</div>`;
 }
 function vReview(id, rid) {
   const T = view.trips[id], R = T.reviews.find(r => r.id === rid);
   if (!R) return vBewertung(id);
   markReviewSeen(id,R);
-  const v = R.votes || {};
-  const opts = (R.options || []).map(o => `<button class="optlong ${(R.done ? R.done.k : selOf(R)) === o.k ? 'sel' : ''}" data-act="sel" data-r="${R.id}" data-k="${esc(o.k)}" ${R.done ? 'disabled' : ''}><span class="av C" style="background:var(--accent-soft);color:var(--accent-dark)">${esc(o.k)}</span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="between small b">${esc(o.title)}${o.rec ? '<span class="pill p-solid">Empfehlung</span>' : ''}</span>${o.effect ? `<span class="tiny">${esc(o.effect)}</span>` : ''}${o.note ? `<span class="tiny muted">${esc(o.note)}</span>` : ''}</span></button>`).join('');
-  const eLong = R.done || !opts ? '' : `<button class="optlong ${selOf(R) === '_gv' ? 'sel' : ''}" data-act="sel" data-r="${R.id}" data-k="_gv"><span class="av C" style="background:#FBF1CF;color:#8A6700">${nextK(R)}</span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="small b">Eigener Gegenvorschlag</span><span class="tiny muted">KI-Assistent bewertet ihn beim nächsten Anstoß</span></span></button>${selOf(R) === '_gv' ? counterForm(R) : ''}`;
+  const v = R.votes || {}, state=reviewState(T,R);
+  const opts = (R.options || []).map(o => `<button class="optlong ${(R.done ? R.done.k : selOf(R)) === o.k ? 'sel' : ''}" data-act="sel" data-r="${R.id}" data-k="${esc(o.k)}" ${state!=='open' ? 'disabled' : ''}><span class="av C" style="background:var(--accent-soft);color:var(--accent-dark)">${esc(o.k)}</span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="between small b">${esc(o.title)}${o.rec ? '<span class="pill p-solid">Empfehlung</span>' : ''}</span>${o.effect ? `<span class="tiny">${esc(o.effect)}</span>` : ''}${o.note ? `<span class="tiny muted">${esc(o.note)}</span>` : ''}</span></button>`).join('');
+  const eLong = state!=='open' || !opts ? '' : `<button class="optlong ${selOf(R) === '_gv' ? 'sel' : ''}" data-act="sel" data-r="${R.id}" data-k="_gv"><span class="av C" style="background:#FBF1CF;color:#8A6700">${nextK(R)}</span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="small b">Eigener Gegenvorschlag</span><span class="tiny muted">KI-Assistent bewertet ihn beim nächsten täglichen Lauf oder manuellen Anstoß</span></span></button>${selOf(R) === '_gv' ? counterForm(R) : ''}`;
   const comments = (R.comments || []).map(c => `<div><b>${esc(PEOPLE[c.who] || '?')}:</b> ${esc(c.text)}</div>`).join('');
   return `<div class="screen">${topHdr(`#/r/${id}/bewertung`, 'Bewertung', R.title, `${R.who ? 'Vorschlag von ' + esc(PEOPLE[R.who]) + ' · ' : ''}geprüft ${fmtWhen(R.ts)}`)}
   <main class="content">
@@ -534,11 +549,12 @@ function vReview(id, rid) {
       <div><div class="tiny muted">Tour-Note</div><div class="v" style="font-size:18px">${R.noteBefore != null ? num1(R.noteBefore) + ' → ' + num1(R.noteAfter) : '–'}</div><div class="tiny">${verdictPill(R.verdict)}</div></div>
       <div><div class="tiny muted">Kosten</div><div class="v" style="font-size:16px;color:var(--muted)">${esc(R.cost || '–')}</div></div></div>
     ${(R.facts || []).length ? `<div class="card pad stack small" style="gap:4px"><b>Fakten &amp; Auswirkungen</b>${R.facts.map(f => `<span>${esc(f)}</span>`).join('')}</div>` : ''}
-    ${opts ? `<div class="label">Alternativen</div>${opts}${eLong}${R.done ? '' : votesHtml(R)}` : ''}
+    ${reviewStateHtml(T,R)}
+    ${opts&&state!=='waiting' ? `<div class="label">${state==='replaced'?'Frühere Alternativen':'Alternativen'}</div>${opts}${eLong}${state==='open'?votesHtml(R):''}` : ''}
     ${R.recommendation ? `<div class="card pad small"><b>Empfehlung:</b> ${esc(R.recommendation)}</div>` : ''}
     ${(R.sources || []).length ? `<div class="tiny muted">Quellen: ${R.sources.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join(' · ')}</div>` : ''}
     <div class="comments">${comments}<form data-act="rcomment" data-r="${R.id}" class="row"><label class="vh" for="rc">Rückfrage</label><input id="rc" placeholder="Rückfrage an KI-Assistent …"><button class="secondary" style="min-height:40px">Senden</button></form></div>
-    ${R.done ? `<div class="card pad small">${esc(R.done.k)} übernommen von ${esc(PEOPLE[R.done.who] || '?')} · ${fmtWhen(R.done.ts)}</div>` : opts && selOf(R) !== '_gv' ? `<div class="row" style="justify-content:flex-end">${decideBtn(id, R)}</div>` : ''}
+    ${R.done ? `<div class="card pad small">${esc(R.done.k)} übernommen von ${esc(PEOPLE[R.done.who] || '?')} · ${fmtWhen(R.done.ts)}</div>` : state==='open' && opts && selOf(R) !== '_gv' ? `<div class="row" style="justify-content:flex-end">${decideBtn(id, R)}</div>` : ''}
   </main>${tabs(id, 'bewertung')}</div>`;
 }
 let routeMode = lsGet('routeMode', 'aus'), mapBig = false;
@@ -779,7 +795,7 @@ document.addEventListener('click', async e => {
     case 'login': if (!rememberLogin(!isStandalone())) { e.preventDefault(); toast('Einen Moment – bitte nochmal tippen'); } break;
     case 'nudge': try { navigator.clipboard.writeText(NUDGE_TXT).catch(() => {}); } catch (err) {} break;
     case 'aiImport': await importReviews(); break;
-    case 'aiRecheck': { const R=view.trips[id]?.reviews.find(x=>x.id===el.dataset.r); if(!R||R.done)break; commit({t:'addInbox',trip:id,item:{id:'in-'+uid(),who:me(),text:'Bitte erneut bewerten (Route oder Kriterien geändert): '+R.title,re:R.id,ts:Date.now(),status:'neu'}}); location.hash='#/r/'+id+'/eingabe'; toast('Neue Prüfung im Eingang abgelegt'); break; }
+    case 'aiRecheck': { const R=view.trips[id]?.reviews.find(x=>x.id===el.dataset.r); if(!R||reviewState(view.trips[id],R)!=='open')break; commit({t:'addInbox',trip:id,item:{id:'in-'+uid(),who:me(),text:'Bitte erneut bewerten (Route oder Kriterien geändert): '+R.title,re:R.id,ts:Date.now(),status:'neu'}}); location.hash='#/r/'+id+'/eingabe'; toast('Neue Prüfung im Eingang abgelegt'); break; }
     case 'logout': logout(); break;
     case 'refresh': refreshReviews(); checkUpdate(); break;
     case 'setMe': lsSet('me', el.dataset.w); render(); refreshReviews(); break;
@@ -788,17 +804,17 @@ document.addEventListener('click', async e => {
     case 'paste': await pasteFromClipboard(id); break;
     case 'unattach': { const a = (attach[id] || []).splice(+el.dataset.n, 1)[0]; if (a && a.url) URL.revokeObjectURL(a.url); render(); break; }
     case 'sel': if (el.disabled) break; pickSel[el.dataset.r] = el.dataset.k; render(); break;
-    case 'vote': commit({ t: 'vote', trip: id, r: el.dataset.r, k: el.dataset.k, who: me() }); toast(`${el.dataset.k} vorgeschlagen – für ${me() === 'J' ? 'Anne' : 'Jörg'} sichtbar`); break;
+    case 'vote': { const T=view.trips[id],R=T?.reviews.find(x=>x.id===el.dataset.r); if(!R||reviewState(T,R)!=='open')break; commit({ t: 'vote', trip: id, r: el.dataset.r, k: el.dataset.k, who: me() }); toast(`${el.dataset.k} vorgeschlagen – für ${me() === 'J' ? 'Anne' : 'Jörg'} sichtbar`); break; }
     case 'decide': {
       const R = view.trips[id].reviews.find(x => x.id === el.dataset.r); const O = R && (R.options || []).find(o => o.k === el.dataset.k);
       if (!O) break;
       await sync(true);
       const fresh = view.trips[id], review = fresh && fresh.reviews.find(x => x.id === el.dataset.r), option = review && (review.options || []).find(o => o.k === el.dataset.k);
-      if (!review || review.done || !option || !AiReviews.canDecide(view, fresh, review, option)) { toast('Bewertung nicht mehr aktuell – bitte neu bewerten'); break; }
+      if (!review || reviewState(fresh,review)!=='open' || !option || !AiReviews.canDecide(view, fresh, review, option)) { toast('Bewertung nicht mehr aktuell – bitte neu bewerten'); break; }
       if (store.status !== 'ok' || store.pending.length) { toast('Bitte erst Dropbox abgleichen'); break; }
       const other = (review.votes || {})[me() === 'J' ? 'A' : 'J'];
       if (other && other !== O.k && !confirm(`${me() === 'J' ? 'Anne' : 'Jörg'} hat ${other} vorgeschlagen. Trotzdem „${O.k} – ${O.title}“ entscheiden?`)) break;
-      commit({ t: 'decide', trip: id, r: review.id, k: option.k }); await sync(true); const saved = store.base.trips[id]?.reviews?.find(x => x.id === review.id); toast(saved?.done?.k === option.k ? `${option.k} übernommen – im Verlauf rückgängig zu machen` : 'Entscheidung nicht gespeichert – bitte prüfen'); break;
+      commit({ t: 'decide', trip: id, r: review.id, k: option.k }); await sync(true); const saved = store.base.trips[id]?.reviews?.find(x => x.id === review.id); toast(saved?.done?.k === option.k ? ((option.ops||[]).length?`${option.k} übernommen – Route aktualisiert`:`${option.k} übernommen – Route unverändert`) : 'Entscheidung nicht gespeichert – bitte prüfen'); break;
     }
     case 'delInbox': { const x = view.trips[id].inbox.find(y => y.id === el.dataset.i); if (x && confirm(`„${x.text.slice(0, 60)}${x.text.length > 60 ? '…' : ''}“ löschen?${x.status === 'bewertet' ? '\n\nDie Bewertung dazu bleibt erhalten.' : ''}`)) { commit({ t: 'delInbox', trip: id, id: x.id }); toast('Gelöscht'); } break; }
     case 'delTrip': { const T = view.trips[id]; if (confirm(`Reise „${T.name}“ wirklich komplett löschen?`) && confirm('Ganz sicher? Route, Eingang, Bewertungen und Verlauf werden gelöscht.')) { commit({ t: 'delTrip', trip: id }); location.hash = '#/'; toast('Reise gelöscht'); } break; }
@@ -824,10 +840,10 @@ document.addEventListener('submit', async e => {
   const r = route(), id = r.id;
   if (act === 'code') { const code = f.querySelector('input').value; if (!code.trim()) return; try { await finishLogin(code); toast('Mit Dropbox verbunden'); location.hash = '#/'; render(); await sync(true); } catch (err) { toast('Anmeldung fehlgeschlagen: ' + err.message); } }
   else if (act === 'newTrip') { const name = f.name.value.trim(); if (!name) return; const nid = 't-' + uid(); newTrip = false; commit({ t: 'addTrip', id: nid, name, period: f.period.value.trim(), start: f.start.value || '' }); location.hash = `#/r/${nid}/eingabe`; }
-  else if (act === 'counter') { const ta = f.querySelector('textarea'); const text = ta.value.trim(); if (!text) return; const R = view.trips[id].reviews.find(x => x.id === f.dataset.r); delete pickSel[f.dataset.r];
+  else if (act === 'counter') { const ta = f.querySelector('textarea'); const text = ta.value.trim(); if (!text) return; const T=view.trips[id], R = T.reviews.find(x => x.id === f.dataset.r); if(!R||reviewState(T,R)!=='open')return; delete pickSel[f.dataset.r];
     commit({ t: 'addInbox', trip: id, item: { id: 'in-' + uid(), who: me(), text: `Gegenvorschlag zu „${R ? R.title : ''}“: ${text}`, re: f.dataset.r, ts: Date.now(), status: 'neu' } });
     commit({ t: 'rcomment', trip: id, r: f.dataset.r, item: { id: 'cm-' + uid(), who: me(), text: 'Gegenvorschlag: ' + text, ts: Date.now() } });
-    toast('Gegenvorschlag im Eingang – KI-Assistent bewertet ihn beim nächsten Anstoß'); }
+    toast('Gegenvorschlag im Eingang – wartet auf KI-Bewertung'); }
   else if (act === 'tripEdit') { const name = f.name.value.trim(); if (!name) return toast('Bitte einen Namen eingeben'); commit({ t: 'setTrip', trip: id, patch: { name, period: f.period.value.trim(), start: f.start.value || '', notes: f.notes.value.replace(/\s+$/, '') } }); toast('Gespeichert'); location.hash = '#/bearbeiten'; }
   else if (act === 'inbox' && (attach[id] || []).length) { await submitAttachments(id, f.text.value.trim()); }
   else if (act === 'inbox') { const text = f.text.value.trim(); if (!text) return; const last = view.trips[id].inbox[0]; if (last && last.text === text && Date.now() - last.ts < 10000) return; f.text.value = ''; commit({ t: 'addInbox', trip: id, item: { id: 'in-' + uid(), who: me(), text, ts: Date.now(), status: 'neu' } }); lsDel('draft-' + id); toast('Im Eingang abgelegt'); }
