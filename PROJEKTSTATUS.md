@@ -2,6 +2,12 @@
 
 Stand: 2026-12-13
 
+## V37 – zusammengesetzte Ortsnamen und Kartenlage (13.12.2026)
+- iPhone-Praxistest V36 20:04/20:05: Campingplatzentscheidung wurde tatsächlich gespeichert, jedoch wegen zusammengesetztem Stationsnamen am Ende statt vor dem Vergleichsort eingefügt. Fehlende Koordinaten führten zur Auslassung auf der Karte. Nutzerhinweis bestätigt Fehler; keine private Reisedatei verändert.
+- V37 berücksichtigt eindeutige Teilnamen von durch Schrägstrich getrennten Stationen und Zusätze in Klammern; mehrdeutige Vergleichsorte werden nicht als eindeutiger Treffer behandelt. Neue Stationen mit nicht gelieferten GPS-Daten bleiben unvollständig; keine Koordinaten erfinden. API-Auftrag verlangt nun exakte Stations-ID und verifizierte Koordinaten.
+- Stationsansicht „Position und Kartenlage“: Position in einem Schritt auswählen, bei eindeutig identifizierbarer Herkunftsentscheidung passende Vergleichsstation vorauswählen, GPS des ausgewählten Platzes in Dezimalformat ergänzen. Zusammen in einem menschlichen Operationsprotokoll gespeichert, Konfliktprüfung auf aktuelle Reihenfolge und Platzwahl, Historie und Neuberechnung betroffener Etappen. Keine KI-Kosten. Bereits gespeicherte Route wird nicht ungefragt verändert.
+- Karte kennzeichnet fehlende Stationen und zeichnet keine scheinbar vollständige Linie über unbekannte Positionen. 14 isolierte Prüfungen einschließlich zusammengesetztem Namen, Position und GPS, Konflikt, Historie und Validierung bestanden; Syntax geprüft. Live-Test/Veröffentlichung offen. V36 bleibt Rückfallversion. Vollständige Worker-Routenoperationen weiterhin offen.
+
 ## V36 – Entscheidung übernimmt benannten Campingplatz in die Route (13.12.2026)
 - Korrektur nach Nutzerhinweis 19:43: Die alte V33-Abfrage „ohne die Route zu ändern“ war in V35 noch vorhanden und entsprach nicht der Vereinbarung. V36 entfernt diese zusätzliche Abfrage. Für eindeutig benannte Campingplatzalternativen mit passenden vorhandenen Recherchequellen und leeren ops erzeugt der menschliche Entscheidungsablauf lokal eine Route: vorhandenen passenden Ort/Platz nutzen oder vor dem in der Auswirkung genannten Vergleichsort einfügen, andernfalls am Ende. Kein bestehender Ort wird ungefragt gelöscht, kein gebuchter Platz überschrieben. Neuer Ort zunächst eine Nacht, anpassbar. Das ist eine explizite vorläufige Implementierungsentscheidung, nicht eine behauptete KI-Routenberechnung.
 - Die gewählten Campingplatzdaten und passenden Recherchelinks werden übernommen; vorhandene Kandidatendaten bleiben erhalten. Betroffene Etappen, unbekannte Preise, Koordinaten und Noten bleiben offen; unvollständige Übernachtungskosten werden als Teilwert gekennzeichnet. Historie enthält Stand vor und nach Übernahme. Negativoptionen erzeugen keine Station; bekannte ausgeschlossene Plätze und offene Gegenaufträge bleiben geschützt.
@@ -49,7 +55,7 @@ Stand: 2026-12-13
 
 ## Aktueller Arbeitsstand
 
-- **V36** implementiert und technisch geprüft; Veröffentlichung/Live-Test offen. V35 als Vorversion. V34 als Vorversion, iPhone-Verschiebetest noch offen. V33 auf dem ersten iPhone als Oberfläche bestätigt. **V32** bleibt der letzte auf dem ersten iPhone bestätigte Stand. V30 und V31 sind historische Referenzen.
+- **V37** implementiert und technisch geprüft; Veröffentlichung/Live-Test offen. V36 auf dem ersten iPhone für die Übernahme bestätigt, Positions-/Kartenfehler dokumentiert. V35 als Vorversion. V34 als Vorversion, iPhone-Verschiebetest noch offen. V33 auf dem ersten iPhone als Oberfläche bestätigt. **V32** bleibt der letzte auf dem ersten iPhone bestätigte Stand. V30 und V31 sind historische Referenzen.
 
 - **V30 (bisheriger Referenzstand):** Programmänderungen auf GitHub gespeichert; Syntax, kopierter Auftrag und Cache-Versionsnummer geprüft. Veröffentlichung und iPhone-Test noch offen.
 - Referenzcommit V30: `7b3ac873dd546994eccff2bab8bb3c3b7440b619`.
