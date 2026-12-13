@@ -2,6 +2,12 @@
 
 Stand: 2026-12-13
 
+## V34 – Routenpunkte direkt verschieben (13.12.2026)
+- Nutzerwunsch: Routenpunkte müssen ohne KI-Aufruf frei verschiebbar sein. In der Routenübersicht „Reihenfolge ändern ↑↓“, danach Pfeile pro Station; zusätzlich Pfeile in der Stationsansicht. Auch bestätigte und gebuchte Stationen sind durch den Menschen verschiebbar; Buchungen selbst werden nicht geändert. Nächte, Kandidaten, Auswahl und übrige Stationsdaten bleiben erhalten.
+- Direktes Speichern über bestehendes Dropbox-Operationsprotokoll, Prüfung des erwarteten Nachbarn bei Konflikten, Duplikatschutz. Vorheriger und neuer Stand im Verlauf. Nur Etappen mit geändertem Vorgänger und ggf. die Rückfahrt werden als neu zu berechnen markiert; keine erfundenen km/h. Unvollständige Summen gekennzeichnet. Keine zusätzliche KI-Anfrage.
+- Zwölf isolierte Prüfungen einschließlich Verschieben, Grenzen, Konflikt, unveränderter Stationsdaten, Rückfahrt, Historie und Wiederherstellung sowie Syntaxprüfung bestanden. Live-Test/Veröffentlichung offen.
+- Noch offen: vollständige Routenoperationen für alle API-Bewertungen, insbesondere ältere importierte Alternativen ohne ops (z.B. positiver Campingplatzvorschlag). V34 enthält keine automatische Interpretation solcher Freitext-Alternativen und keine Änderung am Worker. Keine privaten Reisedaten geändert. V33 bleibt Rückfallversion.
+
 ## V33 – selektive Aktualitätsprüfung und API-Folgeaufträge (13.12.2026)
 - Ziel: funktionale Gleichwertigkeit aller drei Auslöser. V33 beseitigt die pauschale Entscheidungssperre für ausgewählte Alternativen ohne Routenoperationen: sichtbarer Hinweis auf geänderte Basis, Bestätigung vor Entscheidung, keine Routenänderung. Gilt auch für bereits importierte Bewertungen. Routenoperationen behalten vorerst vollständige Basisprüfung und vorhandenen Validator; selektive Prüfung einzelner Routenabhängigkeiten noch offen.
 - API akzeptiert verknüpfte offene Textaufträge (erneute Bewertung, Gegenvorschlag, Antwort/Ergänzung zur Bewertung) und übermittelt die frühere Bewertung mit. Neue separate Eingabemöglichkeit im Prüfbericht; kein automatischer kostenpflichtiger Auftrag. Verknüpfte neue Bewertung ersetzt alte im vorhandenen Importverfahren. Normale Kommentar-Rückfragen, Anhänge sowie automatisch erzeugte Platz-/Etappenaufgaben bleiben vorerst bei bisherigen Wegen.
@@ -32,7 +38,7 @@ Stand: 2026-12-13
 
 ## Aktueller Arbeitsstand
 
-- **V33** implementiert, technische Prüfungen bestanden, Live-Test offen. **V32** bleibt der letzte auf dem ersten iPhone bestätigte Stand. V30 und V31 sind historische Referenzen.
+- **V34** implementiert und technisch geprüft; Veröffentlichung/Live-Test offen. V33 auf dem ersten iPhone als Oberfläche bestätigt. **V32** bleibt der letzte auf dem ersten iPhone bestätigte Stand. V30 und V31 sind historische Referenzen.
 
 - **V30 (bisheriger Referenzstand):** Programmänderungen auf GitHub gespeichert; Syntax, kopierter Auftrag und Cache-Versionsnummer geprüft. Veröffentlichung und iPhone-Test noch offen.
 - Referenzcommit V30: `7b3ac873dd546994eccff2bab8bb3c3b7440b619`.
