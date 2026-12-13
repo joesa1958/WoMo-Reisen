@@ -1209,7 +1209,9 @@ document.addEventListener('submit', async e => {
     await sync(true);
     const T=view.trips[id],op={t:'stationPlacement',trip:id,s,before,coords,order,chosen,ts:Date.now(),who:me()};
     if(store.status!=='ok'||store.pending.length||!T||!stationPlacement(clone(T),op))return toast('Route inzwischen geändert – bitte Auswahl prüfen');
-    commit(op);await sync(true);toast('Position und Kartenlage gespeichert');
+    commit(op);await sync(true);
+    const saved=store.base.trips[id],ss=saved&&findSt(saved,s),cc=ss&&(ss.candidates||[]).find(c=>c.id===chosen),at=ss?saved.stations.indexOf(ss):-1;
+    if(store.status==='ok'&&!store.pending.length&&at>=0&&(saved.stations[at+1]?.id||null)===before&&(!coords||JSON.stringify(stationCoords(ss,cc))===JSON.stringify(coords)))toast('Position und Kartenlage gespeichert');else toast('Änderung noch nicht bestätigt – Dropbox-Abgleich prüfen');
   }
   else if (act === 'apiClarify') {
     const text=f.querySelector('textarea').value.trim(),T=view.trips[id],R=T?.reviews.find(x=>x.id===f.dataset.r);
