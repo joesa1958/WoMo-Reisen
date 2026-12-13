@@ -49,6 +49,8 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
 
 **Routen-Operationen** in `options[].ops`: `insert {after, station}`, `remove {id}`, `replace {id, station}`, `patch {id, patch}`, `nights {id, n}`, `choose {id, cand}`, `addCand {id, cand}`, `weight {key, val}`, `homeLeg {leg}` (Rückfahrt setzen).
 
+**Manuelles Verschieben ab V34:** App-Operation `moveStation` mit Stations-ID, Richtung (-1/+1) und erwarteter Nachbar-ID. Tausch nur bei übereinstimmendem Nachbarn; vorheriger Stand im Verlauf. Betroffene legIn bzw. homeLeg werden ohne alte km/h mit Hinweis „Reihenfolge geändert – KI-Assistent rechnet neu“ markiert. Nicht als KI-Paketoperation zulässig.
+
 **Zuhause:** Jede Route beginnt und endet am Zuhause (`trip.home`, sonst `profile.home`). `legIn` der ersten Station ist die Hinfahrt ab Zuhause, `homeLeg` die Rückfahrt. Alternativen mit Routenvorschlag setzen immer auch `homeLeg`.
 
 **Noten:** Kandidat = (Σ w·s für w>0 − Σ |w|·s für w<0) / Σ w>0, begrenzt auf 0–10. Tour-Note = nach Nächten gewichteter Schnitt der gewählten (sonst besten) Kandidaten.
