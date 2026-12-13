@@ -1,0 +1,31 @@
+/* Node: node tests/ai-reviews.test.cjs */
+const fs=require('node:fs');
+const path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'..','ai-reviews.js'),'utf8');
+const m=new Function(source+'\nreturn AiReviews;')();
+const runTests=function runTests(m){
+  const cases=[];const clone=x=>JSON.parse(JSON.stringify(x));
+  const ok=(name,fn)=>{try{if(!fn())throw Error("false");cases.push({name,ok:true})}catch(e){cases.push({name,ok:false,error:String(e)})}};
+  const rejects=fn=>{try{fn();return false}catch(e){return true}};
+  const fresh=()=>({profile:{criteria:[{k:"ruhig"}],weights:{ruhig:9}},trips:{t1:{name:"Alternative A",stations:[{id:"s1",name:"Test",nights:2,status:"offen",candidates:[]}],reviews:[],inbox:[{id:"i1",status:"neu",text:"A"},{id:"i2",status:"neu",text:"B"}]},t2:{name:"Alternative B",stations:[],reviews:[],inbox:[]}}});
+  const pkg=(d)=>({format:"womo-review-v1",id:"p1",trip:"t1",basis:m.basis(d,d.trips.t1),reviews:[{inbox:["i1","i2"],review:{id:"r1",title:"Vergleich",who:"J",ts:1,verdict:"lohnt",summary:"Test",facts:["Test"],recommendation:"Test",sources:[{title:"Quelle",url:"https://example.com/"}],options:[{k:"A",title:"Mehr Nächte",effect:"+1",ops:[{t:"nights",id:"s1",n:3}]},{k:"B",title:"Nicht übernehmen",effect:"Keine Änderung",ops:[]}]}}],replies:[]});
+  ok("Gruppierte Eingänge und keine Routenänderung",()=>{const d=fresh(),p=pkg(d),route=JSON.stringify(d.trips.t1.stations);return m.apply(d,p)==="applied"&&d.trips.t1.inbox.every(i=>i.review==="r1")&&JSON.stringify(d.trips.t1.stations)===route});
+  ok("Andere Reise unverändert",()=>{const d=fresh(),p=pkg(d),before=JSON.stringify(d.trips.t2);m.apply(d,p);return JSON.stringify(d.trips.t2)===before});
+  ok("Doppelter Import",()=>{const d=fresh(),p=pkg(d);m.apply(d,p);return m.apply(d,p)==="duplicate"&&d.trips.t1.reviews.length===1});
+  ok("Parallel neuer Eingang bleibt erhalten",()=>{const d=fresh(),p=pkg(d);d.trips.t1.inbox.push({id:"i3",status:"neu",text:"Parallel"});m.apply(d,p);return d.trips.t1.inbox.find(i=>i.id==="i3").status==="neu"});
+  ok("Parallel gelöschter Eingang: atomar ablehnen",()=>{const d=fresh(),p=pkg(d);d.trips.t1.inbox.pop();const before=JSON.stringify(d);return rejects(()=>m.apply(d,p))&&before===JSON.stringify(d)});
+  ok("Geänderte Route: Paket abweisen",()=>{const d=fresh(),p=pkg(d);d.trips.t1.stations[0].nights++;return rejects(()=>m.apply(d,p))});
+  ok("Geänderte Gewichte: Paket abweisen",()=>{const d=fresh(),p=pkg(d);d.profile.weights.ruhig=5;return rejects(()=>m.apply(d,p))});
+  ok("Routenbasis stabil bei abgeleiteten Noten",()=>{const d=fresh(),p=pkg(d);d.trips.t1.stations[0]._sc=7.1;return m.apply(d,p)==="applied"});
+  ok("Aktuelle Entscheidung zulässig",()=>{const d=fresh(),p=pkg(d);m.apply(d,p);const t=d.trips.t1,r=t.reviews[0];return m.canDecide(d,t,r,r.options[0])});
+  ok("Veraltete Entscheidung blockiert",()=>{const d=fresh(),p=pkg(d);m.apply(d,p);const t=d.trips.t1,r=t.reviews[0];t.stations[0].nights++;return !m.canDecide(d,t,r,r.options[0])});
+  ok("Fest gebuchten Platz nicht ändern",()=>{const d=fresh();d.trips.t1.stations[0].status="fest";return rejects(()=>m.apply(d,pkg(d)))});
+  ok("Bestätigten Ort nicht entfernen",()=>{const d=fresh();d.trips.t1.stations[0].ort="ok";const p=pkg(d);p.reviews[0].review.options[0].ops=[{t:"remove",id:"s1"}];return rejects(()=>m.apply(d,p))});
+  ok("Unzulässige Route im Paket",()=>{const d=fresh(),p=pkg(d);p.stations=[];return rejects(()=>m.apply(d,p))});
+  ok("Vorgegebene Stimmen nicht importieren",()=>{const d=fresh(),p=pkg(d);p.reviews[0].review.votes={J:"A"};return rejects(()=>m.apply(d,p))});
+  ok("Unsicherer Link abgewiesen",()=>{const d=fresh(),p=pkg(d);p.reviews[0].review.sources[0].url="javascript:alert(1)";return rejects(()=>m.apply(d,p))});
+  ok("Antwort auf aktuelle Rückfrage",()=>{const d=fresh();d.trips.t1.reviews=[{id:"old",comments:[{id:"q1",who:"A",text:"Frage",ts:1}]}];const p=pkg(d);p.reviews=[];p.replies=[{review:"old",after:"q1",item:{id:"a1",who:"C",text:"Antwort",ts:2}}];return m.apply(d,p)==="applied"&&d.trips.t1.reviews[0].comments.length===2});
+  ok("Parallel neue Rückfrage nicht überschreiben",()=>{const d=fresh();d.trips.t1.reviews=[{id:"old",comments:[{id:"q1",who:"A",text:"Frage",ts:1}]}];const p=pkg(d);p.reviews=[];p.replies=[{review:"old",after:"q1",item:{id:"a1",who:"C",text:"Antwort",ts:2}}];d.trips.t1.reviews[0].comments.push({id:"q2",who:"J",text:"Neu",ts:3});return rejects(()=>m.apply(d,p))});
+  return cases;
+};
+const cases=runTests(m);for(const t of cases)console.log(t.ok?'OK':'FAIL',t.name,t.error||'');if(cases.some(t=>!t.ok))process.exitCode=1;
