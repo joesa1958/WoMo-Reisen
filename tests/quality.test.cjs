@@ -234,3 +234,28 @@ return JSON.stringify([draft,!!apiDraft('t'),requests,confirmCount,remote.trips.
 })()`);
   assert.equal(outcome,'[true,false,1,1,1,"bewertet",1]');
 });
+test('V41 alte Reise-ID stört weder aktuellen Import noch spätere Wiederherstellung',async()=>{
+  const {b}=pair();
+  b(`reset();const oldPackage=pkg([]);oldPackage.trip='old';
+    dbxListReviewFiles=async()=>[{name:'alt',id:'alt'},{name:'aktuell',id:'aktuell'}];
+    const original=dbxDownload;
+    dbxDownload=async path=>path?{data:path==='alt'?oldPackage:pkg([])}:original()`);
+  await b('importReviews(false)');
+  assert.equal(b('reviewImportReport.orphaned'),1);
+  assert.equal(b('reviewImportReport.errors.length'),0);
+  assert.equal(b('reviewImportReport.count'),1);
+  await b('importReviews(false)');
+  assert.equal(b('reviewReportHtml()'),'');
+  await b('importReviews(true)');
+  assert.match(b('reviewReportHtml()'),/ohne zugehörige Reise/);
+  assert.equal(b('(()=>{const doc=fresh();doc.trips.old=clone(doc.trips.t);return AiReviews.apply(doc,oldPackage)})()'),'applied');
+});
+test('V41 echte Paketfehler und Dropbox-Störungen bleiben sichtbar',async()=>{
+  const {b}=pair();
+  b('const initial=dbxDownload;dbxListReviewFiles=async()=>[{id:"x",name:"defekt"}];dbxDownload=async p=>p?{data:{trip:"old"}}:initial()');
+  await b('importReviews(false)');
+  assert.equal(b('reviewImportReport.errors.length'),1);
+  assert.match(b('reviewReportHtml()'),/defekt/);
+  await b('dbxListReviewFiles=async()=>{throw Error("Netzfehler")};importReviews(false)');
+  assert.match(b('reviewReportHtml()'),/Netzfehler/);
+});

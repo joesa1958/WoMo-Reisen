@@ -2,7 +2,13 @@
 
 Stand: 2026-12-14
 
-## Aktueller Stand · V40 · Datensicherheit und Routenkonsistenz · 14.12.2026
+## Aktueller Stand · V41 · KI-Abgleich · 14.12.2026
+
+- „Bericht zurücksetzen“ entfernt den letzten Importbericht auf diesem Gerät. Es gibt keinen Schreib- oder Löschzugriff auf Dropbox durch diese Aktion. Bewertungsdateien, Entscheidungen, Entwürfe, Synchronisation und Work-Zeitplan bleiben erhalten.
+- Der Import unterscheidet fehlende Reise-IDs nach erfolgreichem Hauptabgleich von echten Importfehlern. Pakete zu fehlenden Reisen werden für diesen Durchlauf ausgelassen und bei Wiederherstellung wieder geprüft. Kein Abgleich über Reisenamen. Bei manueller Prüfung zeigt die App die Anzahl übersprungener Dateien. Automatische Prüfungen ohne neue Übernahmen, Fehler oder Aufschub hinterlassen keine Berichtskarte.
+- Syntax und 48 fachliche Prüffälle (17 bestehende Importfälle und 31 weitere Node-Fälle) erfolgreich. WebKit und Chromium mit je 12 Ansichten und fünf Breiten erfolgreich. Der neue Browsertest kontrolliert, dass Zurücksetzen nur den Bericht entfernt und keine Anfrage auslöst. Künstliche Testdaten, kein produktiver Login und kein kostenpflichtiger Aufruf. Echter iPhone-Test offen.
+
+## Historischer Stand · V40 · Datensicherheit und Routenkonsistenz · 14.12.2026
 
 **Programmstand** [5848041](https://github.com/joesa1958/WoMo-Reisen/commit/58480411cb31e4fde19053edee68e7a4ee1839d6) · **gesicherte Referenz** [V39, e9bfa8c](https://github.com/joesa1958/WoMo-Reisen/tree/referenz/v39-e9bfa8c) · [Prüfbefunde V39](QUALITAETSPRUEFUNG.md)
 

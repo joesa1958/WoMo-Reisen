@@ -28,7 +28,7 @@ with sync_playwright() as w:
  if(url.endsWith('/download'))return Response.json(remote,{headers:{'Dropbox-API-Result':JSON.stringify({rev:String(rev)})}})
  if(url.endsWith('/upload')){if(arg.path===DATA_PATH){remote=JSON.parse(await opt.body.text());return Response.json({rev:String(++rev)})}files[arg.path]=1;return Response.json({path_display:arg.path})}
  if(url.endsWith('/list_folder'))return Response.json({entries:[],has_more:false})
- if(url.startsWith('version.json'))return Response.json({v:40})
+ if(url.startsWith('version.json'))return Response.json({v:41})
  throw Error('mock blocked')}
  render()}""")
  def go(s):
@@ -61,8 +61,17 @@ with sync_playwright() as w:
  click('[data-act=retryConflict]');E('sync()')
  assert E('remote.trips.t.name')=='ungespeichert'
  assert E('store.conflicts.length')==0
+ go('')
+ E("reviewImportReport={ts:Date.now(),errors:['Testfehler'],found:1,count:0,skipped:0};lsSet('reviewImportReport',reviewImportReport);render()")
+ before=E('JSON.stringify([store,view,remote,calls])')
+ click('[data-act=resetReviewReport]')
+ assert not p.locator('[data-review-report]').count()
+ assert E('!reviewImportReport&&!lsGet("reviewImportReport",null)')
+ assert before==E('JSON.stringify([store,view,remote,calls])')
+ E('importReviews(false)')
+ assert not p.locator('[data-review-report]').count()
  go('r/t/reise');p.fill('input[name=name]','Entwurf')
- E('document.activeElement.blur();window.fetch=async()=>Response.json({v:41})')
+ E('document.activeElement.blur();window.fetch=async()=>Response.json({v:42})')
  E('checkUpdate()');assert '?u=' not in p.url
  assert not errors,errors
  print('OK',engine.name,'12 Ansichten × 5 Breiten, Reise, Anhänge, Entscheidung, Platzschutz, Entwurf, Konflikt')

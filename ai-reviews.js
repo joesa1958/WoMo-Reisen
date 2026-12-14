@@ -113,7 +113,7 @@ const AiReviews = (function reviewTools(){
     safe(p);
     only(p,["format","id","trip","basis","reviews","replies"]);
     if(p.format!=="womo-review-v1"||!okid(p.id)||!okid(p.trip)||!str(p.basis)||!Array.isArray(p.reviews)||!Array.isArray(p.replies)||!p.reviews.length&&!p.replies.length)fail("Paket ungültig");
-    if(!own(doc.trips,p.trip))fail("Reise nicht vorhanden");
+    if(!own(doc.trips,p.trip))throw Object.assign(Error("Reise nicht vorhanden"),{code:"TRIP_ABSENT"});
     const T=doc.trips[p.trip];
     if((T.aiImports||[]).includes(p.id))return "duplicate";
     if(basis(doc,T)!==p.basis){

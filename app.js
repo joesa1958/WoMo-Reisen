@@ -8,7 +8,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
-const APP_VERSION = 40;
+const APP_VERSION = 41;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für KI-Assistent an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
@@ -790,21 +790,31 @@ async function dbxListReviewFiles() {
 let importingReviews = false;
 let reviewImportReport = lsGet('reviewImportReport', null);
 function editingInput(){return !!document.querySelector('form[data-dirty]')||!!document.activeElement?.matches('input,textarea,select,[contenteditable="true"]');}
+function resetReviewReport(){
+  if(importingReviews)return;
+  lsDel('reviewImportReport');
+  if(lsGet('reviewImportReport',null))return toast('Bericht konnte nicht zurückgesetzt werden.');
+  reviewImportReport=null;
+  document.querySelectorAll('[data-review-report]').forEach(el=>el.remove());
+  toast('Bericht auf diesem Gerät zurückgesetzt');
+}
 function reviewReportHtml(){
   const r=reviewImportReport;
   if(importingReviews)return '<div class="tiny muted" role="status">KI-Bewertungen werden geprüft …</div>';
-  if(!r)return '<div class="tiny muted">Neue KI-Bewertungen werden beim Öffnen automatisch geprüft.</div>';
+  if(!r)return '';
   const errors=r.errors||[];
-  const line=r.deferred?'Prüfung zurückgestellt – beim nächsten Öffnen erneut':r.fatal?'KI-Abgleich fehlgeschlagen':r.found+' Datei(en) · '+r.count+' übernommen · '+r.skipped+' bereits bekannt'+(r.superseded?' · '+r.superseded+' anderweitig bearbeitet':'');
-  return '<div class="card pad stack small" role="status"><b>KI-Abgleich · '+esc(fmtWhen(r.ts))+'</b><span>'+esc(line)+'</span>'
-    +(errors.length?'<details><summary style="color:var(--warn)">'+errors.length+' nicht übernommen / Fehler – Details</summary>'+errors.map(e=>'<div class="tiny" style="overflow-wrap:anywhere">'+esc(e)+'</div>').join('')+'</details>':'')+'</div>';
+  if(!r.manual&&!r.count&&!r.fatal&&!r.deferred&&!errors.length)return '';
+  const line=r.deferred?'Prüfung zurückgestellt – beim nächsten Öffnen erneut':r.fatal?'KI-Abgleich fehlgeschlagen':r.found+' Datei(en) · '+r.count+' übernommen · '+r.skipped+' bereits bekannt'+(r.superseded?' · '+r.superseded+' anderweitig bearbeitet':'')+(r.orphaned?' · '+r.orphaned+' ohne zugehörige Reise übersprungen':'');
+  return '<div class="card pad stack small" role="status" data-review-report><b>KI-Abgleich · '+esc(fmtWhen(r.ts))+'</b><span>'+esc(line)+'</span>'
+    +(errors.length?'<details><summary style="color:var(--warn)">'+errors.length+' nicht übernommen / Fehler – Details</summary>'+errors.map(e=>'<div class="tiny" style="overflow-wrap:anywhere">'+esc(e)+'</div>').join('')+'</details>':'')
+    +'<button type="button" class="secondary" data-act="resetReviewReport">Bericht zurücksetzen</button></div>';
 }
 async function importReviews(manual=true){
   if(importingReviews){if(manual)toast('KI-Prüfung läuft bereits …');return;}
   if(!connected()||!me()){if(manual)toast('Bitte zuerst mit Dropbox verbinden');return;}
   if(editingInput())return toast('Bitte zuerst die Eingabe abschließen.');
   importingReviews=true;
-  let found=0,count=0,skipped=0,superseded=0,errors=[],fatal=false,deferred=false;
+  let found=0,count=0,skipped=0,superseded=0,orphaned=0,errors=[],fatal=false,deferred=false;
   try{
     if(manual)toast('Dropbox und KI-Bewertungen werden aktualisiert …');
     if(!editingInput())render();
@@ -817,7 +827,13 @@ async function importReviews(manual=true){
         const remote=await dbxDownload(f.path_lower||f.path_display||f.id);
         if(!remote){errors.push(f.name+': Datei nicht mehr verfügbar');continue;}
         const p=remote.data,trial=clone(view);
-        const result=AiReviews.apply(trial,p);
+        let result;
+        try{result=AiReviews.apply(trial,p)}
+        catch(e){
+          // Nur für diesen Durchlauf überspringen. Nach Wiederherstellung erneut prüfen.
+          if(e.code==='TRIP_ABSENT'&&!Object.hasOwn(store.base.trips,p.trip)){orphaned++;continue}
+          throw e;
+        }
         if(result==='duplicate'){skipped++;continue;}
         if(result==='superseded'){superseded++;continue;}
         if(editingInput()){deferred=true;break;}
@@ -831,7 +847,7 @@ async function importReviews(manual=true){
     }
   }catch(e){fatal=true;errors.push(dbxError(e));}
   finally{
-    reviewImportReport={ts:Date.now(),found,count,skipped,superseded,errors,fatal,deferred};
+    reviewImportReport={ts:Date.now(),manual,found,count,skipped,superseded,orphaned,errors,fatal,deferred};
     lsSet('reviewImportReport',reviewImportReport);
     importingReviews=false;
     if(!editingInput())render();else renderStatus();
@@ -1556,6 +1572,7 @@ onAction('click', async e => {
     case 'apiDiscard': if(!apiBusy&&confirm('Nur die lokale API-Zwischensicherung löschen? Bereits gespeicherte Dropbox-Dateien bleiben erhalten.')){lsDel('apiDraft-'+id);apiReport(id,'Verworfen','Lokale Zwischensicherung gelöscht');render();} break;
     case 'apiUsage': await apiReadUsage(); break;
     case 'apiClear': lsDel('womoApiToken'); apiUsage=null; render(); break;
+    case 'resetReviewReport': resetReviewReport();break;
     case 'aiImport': await importReviews(); break;
     case 'aiRecheck': { const R=view.trips[id]?.reviews.find(x=>x.id===el.dataset.r); if(!R||reviewState(view.trips[id],R)!=='open')break; commit({t:'addInbox',trip:id,item:{id:'in-'+uid(),who:me(),text:'Bitte erneut bewerten (Route oder Kriterien geändert): '+R.title,re:R.id,ts:Date.now(),status:'neu'}}); location.hash='#/r/'+id+'/eingabe'; toast('Neue Prüfung im Eingang abgelegt'); break; }
     case 'keepRemote': case 'retryConflict': resolveConflict(el.dataset.id,act==='retryConflict');break;
