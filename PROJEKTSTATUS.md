@@ -6,6 +6,8 @@ Stand: 2026-12-14
 
 **Programmstand** [5848041](https://github.com/joesa1958/WoMo-Reisen/commit/58480411cb31e4fde19053edee68e7a4ee1839d6) · **gesicherte Referenz** [V39, e9bfa8c](https://github.com/joesa1958/WoMo-Reisen/tree/referenz/v39-e9bfa8c) · [Prüfbefunde V39](QUALITAETSPRUEFUNG.md)
 
+**Veröffentlicht und live geprüft am 14.12.2026.** [Freigabe ba45a84](https://github.com/joesa1958/WoMo-Reisen/commit/ba45a845930438310fc603353425111124628be7) auf main, GitHub Pages „pages build and deployment“ erfolgreich. Nach Abschluss HTML, beide Skripte, CSS und version.json live bytegleich mit der getesteten Fassung. Öffentlicher Einstieg in WebKit mit HTTP 200 und tatsächlich geladener Version 40 bei 390 CSS-Pixeln. Keine produktive Dropbox-Anmeldung im Browsertest.
+
 V40 bündelt die folgenden fünf Entwicklungsstufen. Alle wurden vor der gemeinsamen Freigabe mit künstlichen Daten getestet. Keine Änderung an Worker, API-Budget oder Work-Auftrag. Keine neue kostenpflichtige Anfrage. Produktive Daten wurden nur lesend für eine private Kompatibilitätsprüfung verwendet. Die automatische Aufgabe wurde nur eingesehen. Ein aktiver WoMo-Auftrag, unverändert täglich 10 Uhr Europe/Berlin, nächster Termin bei Prüfung 15.12.2026. Dieser Lauf und seine Übernahme bleiben separat nachzuweisen.
 
 | Stufe | Geprüfte Änderungen | Ergebnis der jeweiligen Zwischenprüfung |
