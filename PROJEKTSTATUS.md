@@ -2,6 +2,13 @@
 
 Stand: 2026-12-14
 
+## Work-Cloud-Prüfung 14.12.2026 · V39 · main df492c6
+
+- Der einmalige Zeitlauf im neuen Work-Kontext wurde als completed protokolliert. Eine neutrale JSON-Prüfdatei war anschließend im Zielordner vorhanden und wurde unabhängig zurückgelesen. Der zuvor fehlgeschlagene Morgenlauf bleibt ungeklärt.
+- Interaktiver Work-Test mit aktuellem main und frischen Daten erfolgreich. Echtes Paket nach ensure und AiReviews.basis erzeugt, Import auf Kopie, duplicate, unveränderte Route und Entscheidungen, Konflikt bei veränderter Basis, aiImport-Replay sowie alle Optionen über applyOp und tourInfo geprüft. Upload per dropbox_upload_file mit absolutem Cloud-Pfad, Abschluss per dropbox_check_upload_file_status, Rücklesen und erneuter Import erfolgreich. dropbox_fetch lieferte ein zusätzliches LF nach der bestätigten Dateigröße. JSON identisch und alle Bytes bis zur gemeldeten Größe identisch.
+- Ein separater zweiter Prüftermin hatte bei der Kontrolle keinen protokollierten Start. run_now lieferte inline_run. Die erfolgreiche Wiederholung im Chat ist kein Nachweis eines weiteren Zeitlaufs. Dieser Zusatztest ist pausiert.
+- Den erfolgreichen Work-Schreibtest auf täglichen Bewertungsauftrag umgestellt, 10 Uhr Europe/Berlin ab 15.12.2026. Nur ein aktiver WoMo-Zeitplan. Altaufgabe pausiert. Keine separate KI-API. Nächster Nachweis: tatsächlicher regulärer Zeitlauf, bei unveränderter Basis und bereits abgedecktem Auftrag kein neues Paket. Keine Aussage über die Übernahme dieses Pakets auf einem Endgerät. Keine Änderung der App oder des Workers.
+
 ## Verbindliches API-Ziel nach V38
 - Alle drei Bewertungswege sollen dieselbe fachliche Leistungsfähigkeit besitzen: erste vollständige Routenplanung, Recherche, Rückfragen, Gegenvorschläge, Anhänge, Datenlücken und Etappen einschließlich Rückfahrt, strukturierte Routenoperationen. Ausschließlich Auslösung und Abrechnung unterscheiden sich. Keine künstliche Beschränkung auf Texte oder reine Empfehlungen.
 - Erneute Prüfung der lokal vorliegenden Worker-Quelldatei V2.2 bestätigt: WOMO_RULES schreibt ausdrücklich leere ops vor; serverseitiger Antwortvalidator verwirft jede nichtleere ops-Liste. Außerdem feste Obergrenzen von drei Web-Tool-Aufrufen, 6000 Ausgabetokens, 60 KB Kontext, 90 Sekunden; App höchstens zehn offene Textaufträge, keine replies. Diese Pilotgrenzen insbesondere für eine komplette Reise nicht als Zielzustand übernehmen. Worker-Datei und tatsächlich laufende Version nicht erneut live abgeglichen.
