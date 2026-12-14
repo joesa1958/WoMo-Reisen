@@ -1,6 +1,10 @@
 # Datenformat `womo-reisen.json` (Dropbox, App-Ordner Wohnmobil-Checkliste)
 
-Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet werden. Wer die Datei direkt bearbeitet (Claude), schreibt nur in eine frisch gelesene Version und ändert nur, was nötig ist.
+**Ab V40.** Nur die App führt bestätigte Benutzeraktionen und den Import getrennter Bewertungspakete mit Dropbox-Revisionsprüfung aus. Work und manueller Chat schreiben ausschließlich neue Bewertungspakete gemäß KI-BEWERTUNGEN.md. Sie ändern niemals die Hauptdatei.
+
+Das Reiseformat bleibt v1. Optional verwaltet die App auf Dokumentebene `appliedOps` als begrenzte Liste quittierter Aktionskennungen. Hinzu kommen bei Bedarf `history[].decisions`, `reviews[].replacedBy`, `done.route`, `done.reversed`, `done.checkRoute` und `archivedComments` der Reise. Diese Verwaltungsfelder nicht in KI-Pakete aufnehmen. Lokale Aktionen, Ausgangswerte und ungelöste Konflikte liegen im gemeinsamen lokalen Datensatz `wreisen.state40`. Unklare Altaktionen aus V39 werden zur Prüfung zurückgehalten.
+
+Die App wählt keine ausgeschlossenen Plätze. Feste Buchungen schützen auch das Ankunftsdatum. Benannte Altvorschläge benötigen für Änderungen eine gültige Basis und eine Bestätigung. Neue Verbindungen brauchen passende `legIn`- bzw. `homeLeg`-Daten, andernfalls bleiben die Werte offen. Bei geänderten Fahrten auch alle betroffenen Folgefahrten prüfen.
 
 ```jsonc
 {
@@ -61,7 +65,7 @@ Die App arbeitet mit Operationen (`pending`), die bei Konflikten neu angewendet 
 
 **Noten:** Kandidat = (Σ w·s für w>0 − Σ |w|·s für w<0) / Σ w>0, begrenzt auf 0–10. Tour-Note = nach Nächten gewichteter Schnitt der gewählten (sonst besten) Kandidaten.
 
-## Arbeitsweise Claude („Bitte Eingang verarbeiten“)
+## Historische Arbeitsweise Claude („Bitte Eingang verarbeiten“) · für aktuelle Abläufe gilt KI-BEWERTUNGEN.md
 
 1. Datei frisch lesen. Bearbeiten: Einträge mit `status: "neu"`, unbeantwortete Kommentare (letzter nicht von `C`), **Stationen ohne Campingplatz-Kandidaten** (konkrete Plätze vorschlagen; passt die Route grob nicht zum Zeitraum, vollständigen Routenvorschlag als Bewertung anlegen) und Etappen mit „rechnet … neu“. Die App graut „Claude anstoßen“ aus, wenn nichts davon ansteht.
 2. Je Eintrag (oder sinnvoll zusammengefasst) prüfen: Fakten, harte Regeln aus dem Stammprofil, Note, **lohnt der Einbau?**, Auswirkungen (Strecke, Nächte, Termine, Kosten, Tour-Note vorher/nachher), Alternativen A–D mit `ops`, Empfehlung.

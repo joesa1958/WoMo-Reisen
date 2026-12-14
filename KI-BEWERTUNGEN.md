@@ -2,6 +2,10 @@
 
 **Verbindlicher Arbeitsbeginn für Chat und Work:** Zuerst [PROJEKTSTATUS.md](PROJEKTSTATUS.md) und die aktuelle Versionsnummer lesen. Nach Entwicklungsänderungen und relevanten Tests den Projektstatus aktualisieren.
 
+## Kompatibilität ab V40
+
+`womo-review-v1`, Dateinamen, Basisberechnung und Auslöser bleiben unverändert. `ensure` vor der Basisberechnung verwenden. Testen mit vollständigem aktuellem Anwendungscode und allen Funktionsabhängigkeiten. Die App prüft die tatsächliche Entscheidung einschließlich Buchungsterminen. Nach Probeübernahme müssen Entscheidung und beabsichtigte Änderung wirklich vorliegen. Eine abgewiesene Operation ist kein Erfolg. Keine ausgeschlossenen Kandidaten auswählen. Bei geänderten Endpunkten Anreise, Folgefahrten und Rückfahrt liefern oder als offen kennzeichnen. `tags` immer als Textliste, Koordinaten als gültige Zahlen, Platzkennungen pro Station eindeutig. Routenvorschläge mit vollständigen Operationen liefern. Die lokale V36-Ausnahme für alte benannte Platzvorschläge benötigt jetzt eine aktuelle Basis und ausdrückliche Bestätigung.
+
 ## Optionale API ab V33
 Die zusätzliche kostenpflichtige direkte API unterstützt offene Text- und verknüpfte Folgeaufträge. Die App akzeptiert zulässige Routenoperationslisten und validiert diese wie alle anderen Pakete; ihre Ausgabe durch Worker V2.2 ist noch im Livebetrieb zu prüfen. Normale Kommentar-Rückfragen, Anhänge und automatisch erkannte Platz-/Etappenaufgaben verbleiben vorerst bei den bisherigen Wegen. Kein automatischer kostenpflichtiger Aufruf. Details und Teststand: PROJEKTSTATUS.md.
 

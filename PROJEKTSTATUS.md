@@ -2,7 +2,42 @@
 
 Stand: 2026-12-14
 
-## Aktueller Stand · V39 · Qualitätsprüfung 14.12.2026
+## Aktueller Stand · V40 · Datensicherheit und Routenkonsistenz · 14.12.2026
+
+**Programmstand** [5848041](https://github.com/joesa1958/WoMo-Reisen/commit/58480411cb31e4fde19053edee68e7a4ee1839d6) · **gesicherte Referenz** [V39, e9bfa8c](https://github.com/joesa1958/WoMo-Reisen/tree/referenz/v39-e9bfa8c) · [Prüfbefunde V39](QUALITAETSPRUEFUNG.md)
+
+V40 bündelt die folgenden fünf Entwicklungsstufen. Alle wurden vor der gemeinsamen Freigabe mit künstlichen Daten getestet. Keine Änderung an Worker, API-Budget oder Work-Auftrag. Keine neue kostenpflichtige Anfrage. Produktive Daten wurden nur lesend für eine private Kompatibilitätsprüfung verwendet. Die automatische Aufgabe wurde nur eingesehen. Ein aktiver WoMo-Auftrag, unverändert täglich 10 Uhr Europe/Berlin, nächster Termin bei Prüfung 15.12.2026. Dieser Lauf und seine Übernahme bleiben separat nachzuweisen.
+
+| Stufe | Geprüfte Änderungen | Ergebnis der jeweiligen Zwischenprüfung |
+|---|---|---|
+| 1 · P1-1/2, P2-01/02/03/11 | Ein atomarer lokaler Stand statt vier getrennter Datenstände, Speicherfehler sichtbar, Ablauf der Anmeldung erhält Warteschlange, Abmeldung mit offenen Aktionen gesperrt. Frische Daten mit zugehöriger Revision vor Schreiben, Zielwert statt Umschalten, Wiederholungsschutz, Fehler nach vier Konflikten, Schutz bearbeiteter Formulare. | 17 vorhandene + 7 neue Fälle, WebKit |
+| 2 · P1-3 | Vergleich betroffener Felder, automatische Zusammenführung unabhängiger Eingaben, persistente Konflikte und bewusste Auswahl. Bei schwierigen Fällen Sicherung und erneute Prüfung statt erzwungener Übernahme. | 17 + 11, WebKit |
+| 3 · P1-4, P2-05 | Vorherstand auch beim ersten Eingriff, Schutz fester Plätze und ihrer Termine sowie bestätigter Orte, Rücknahme markiert zurückgesetzte Entscheidungen, spätere Platzkommentare bleiben verfügbar, Nachfolgebeziehung bleibt nach Löschung des Eingangs bestehen. | 17 + 15, WebKit |
+| 4 · P1-5/6, P2-04 | Ausschlüsse bei Auswahl, Paket, Karte und Summen vereinheitlicht. Keine Tour-Note bei verletztem Ausschluss. Typen, Koordinaten und IDs strenger geprüft. Keine routenwirksame Altentscheidung ohne gesicherte aktuelle Basis. | 17 + 18, WebKit |
+| 5 · P1-7, Teilaspekte P2-06/07/08 | Verbindungen einschließlich Rückfahrt anhand beider Endpunkte prüfen. Alte Werte nach Änderung verwerfen. Plausibilitätswarnung über Neuberechnung bei positiver Strecke ohne Zeit oder über 180 km/h Durchschnitt. Unbekannte Maut, Teilnoten, Tageshalte und ungültige Datumsangaben behandelt. | 17 + 23, WebKit |
+| 6 · Gesamtprüfung | Zusätzliche Fälle für Kontowechsel, defekte Hauptdaten, Teilkonflikt, V39-Übernahme, Erstplanung und erneuten Paketimport nach simuliertem Uploadfehler. | **17 + 29 = 46 erfolgreich**. Chromium und WebKit, je 12 Ansichten bei 320/390/430/820/1440 CSS-Pixeln. |
+
+### Wiederholbare Prüfungen
+
+- Node 24, aus dem Repository-Stamm: `node --check app.js`, `node --check ai-reviews.js`, `node --test tests/*.test.cjs`. Die frühere Testdatei meldet 17 Einzelprüfungen innerhalb eines Node-Testeintrags. Daher 30 Einträge im zusammengefassten Testlauf.
+- [Browserprüfung](tests/browser.py) mit Python und Playwright, installierte Browser vorausgesetzt. `python tests/browser.py` und `ENGINE=chromium python tests/browser.py`. Bei Bedarf `BROWSER_PATH` setzen. Eigene Browserprofile, alle externen Anfragen blockiert. Lokale Leaflet-Dateien sind optional für die zusätzliche Karteninitialisierung. Die Veröffentlichungskopie bestand beide Durchläufe auch ohne sie.
+- [Fehler- und Konflikttests](tests/quality.test.cjs) und [künstliche Daten](tests/fixtures.js). Geprüft wurde auch eine verlorene Serverantwort nach bereits erfolgtem Speichern. Der Paket-Uploadtest mit künstlichem API-Ergebnis brauchte nur eine simulierte Modellanforderung.
+- Die private Kompatibilitätsprüfung mit einer frisch gelesenen Kopie ergab gleiche Werte von `AiReviews.basis` für alle vorhandenen Reisen unter V39 und V40 und erfolgreiche Erzeugung der Ansichten. Die Daten selbst gehören ausdrücklich nicht ins Repository.
+
+### Umstieg und Rückkehr
+
+Beide Geräte vor paralleler Bearbeitung auf Version 40 bringen. Offene Eingaben vorher speichern. Bei einem Konflikt beide Werte lesen und zuerst sichern. Bei geschützten Änderungen kann die App die unsichere Übernahme verweigern. Lokale Konflikte sind nur auf dem betroffenen Gerät verfügbar. Eine feste Markierung bewusst lösen, bevor der gebuchte Platz oder seine Termine geändert werden. Dies ändert keine externe Buchung.
+
+V39 bleibt auf dem Referenzzweig und unter dem vollständigen Commit `e9bfa8c515f240912824eb57c24b7d1acb5b16b3` erhalten. Für einen Rückbau zuerst alle V40-Warteschlangen und Konflikte prüfen und privat sichern. V39 kennt den neuen lokalen Speicher nicht. Die geprüften Programmdateien aus dem Referenzstand in einem neuen Commit wiederherstellen und für bereits aktualisierte Geräte eine höhere Auslieferungsnummer mit passenden Cache-Parametern vergeben. Kein Zurücksetzen des Hauptzweigs, keine automatische Rücksicherung der Reisedatei. Einen unveränderten V39-Stand bei Bedarf zunächst isoliert testen.
+
+### Grenzen und offene Entscheidungen
+
+- Die sieben P1-Reproduktionen aus dem Bericht sind im Testbestand abgesichert. Ein echtes Gerätepaar, Home-Bildschirm-Safari, Dropbox-Neuanmeldung und der Betrieb bei Netzwechsel sind noch nicht auf Endgeräten bestätigt. Die Versionsdatei ersetzt keinen Endgerätetest.
+- Der lokale Speicher bleibt begrenzt. Ein fehlgeschlagener Schreibvorgang wird sichtbar und lässt den letzten vollständigen Stand intakt. Keine Zusage für vom Betriebssystem gelöschte Websitedaten. Ein Bearbeitungsfenster je Gerät verwenden. Ein erkannter fremder Fensterstand stoppt die Speicherung. Historie maximal 60 Stände, Wiederholungsschutz für die letzten 512 bestätigten Operationskennungen. Alte Verläufe können fehlende Vorversionen nicht nachträglich erzeugen.
+- P2-04 betrifft hier die geprüften Strukturfehler, keine universelle Reparatur beliebiger Altdateien. Bestätigte Konflikte bei alten Buchungen manuell klären. Keine automatische Rückrechnung alter Fahrten ohne Vorherzustand, keine Straßenrouting-Engine. Gelieferte neue Etappenwerte bleiben inhaltlich zu verifizieren.
+- Zur Besprechung bleiben Zielnächte bzw. Rückkehrdatum, die Gewichtung unvollständiger Bewertungen und persönlicher Präferenzen sowie eine umfangreichere Bedienänderung. Keine neue Abstimmungsregel. Weitere unabhängige P2-Themen aus dem Bericht bleiben offen, insbesondere Profilpflege, API-Gleichwertigkeit, geräteübergreifende Kostenkontrolle, Dokumentationsbereinigung, Datenschutz und gezielte Ergänzung von Platzdaten. Die frühere Installationsvorlage 4a ist nicht zur Einrichtung eines zweiten Zeitplans zu verwenden.
+
+## Historischer Stand · V39 · Qualitätsprüfung 14.12.2026
 
 - [Vollständiger Prüfbericht mit Prioritäten und Testprotokoll](QUALITAETSPRUEFUNG.md) zum Stand [3b4dcfe](https://github.com/joesa1958/WoMo-Reisen/commit/3b4dcfeada8ba2e4f5c146311e4720bf2631d9a3). Reiner Analyse- und Dokumentationsstand. Keine Fehlerbehebung beschlossen oder umgesetzt.
 - GitHub Pages V39 online in Chromium und WebKit geöffnet. HTML, CSS, beide JS-Dateien, Manifest und Version bytegleich mit main. Syntax und 17 vorhandene Prüffälle erfolgreich. Zusätzlich isolierte Funktions-, Browser-, Rechen- und Konflikttests mit künstlichen Daten. Kein neuer Test auf echten Apple-Geräten.
