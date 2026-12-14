@@ -2,6 +2,15 @@
 
 Stand: 2026-12-14
 
+## Aktueller Stand · V39 · Qualitätsprüfung 14.12.2026
+
+- [Vollständiger Prüfbericht mit Prioritäten und Testprotokoll](QUALITAETSPRUEFUNG.md) zum Stand [3b4dcfe](https://github.com/joesa1958/WoMo-Reisen/commit/3b4dcfeada8ba2e4f5c146311e4720bf2631d9a3). Reiner Analyse- und Dokumentationsstand. Keine Fehlerbehebung beschlossen oder umgesetzt.
+- GitHub Pages V39 online in Chromium und WebKit geöffnet. HTML, CSS, beide JS-Dateien, Manifest und Version bytegleich mit main. Syntax und 17 vorhandene Prüffälle erfolgreich. Zusätzlich isolierte Funktions-, Browser-, Rechen- und Konflikttests mit künstlichen Daten. Kein neuer Test auf echten Apple-Geräten.
+- Sieben P1-Befunde betreffen offene Änderungen bei Anmelde- und Speicherfehlern, konkurrierende Bearbeitung, Rücknahme, ausgeschlossene Plätze, veraltete Entscheidungen und überholte Etappen. Nachweise aus Simulationen sind keine Meldung über einen produktiven Datenverlust.
+- Lokaler Worker V2.2 mit simuliertem Modell und lokaler Datenbank geprüft. Ausführbare Operationen abgelehnt. Allgemeiner Live-Gesundheitscheck bestätigt keine WoMo-Version. Keine kostenpflichtige Anfrage.
+- Maßgeblich ist der lesend bestätigte Work-Zeitplan täglich 10 Uhr Europe/Berlin ab 15.12.2026. Ältere Zeitangaben sind historisch. Erfolgreicher einmaliger Schreibtest und interaktiver Pakettest bleiben vom noch ausstehenden Regelbetrieb getrennt. Keine Änderungen an Zeitplänen, App, Worker oder produktiven Daten.
+- Nächster Schritt ist die gemeinsame Besprechung. Empfehlung zuerst Datenerhalt und Konfliktverhalten vereinbaren, danach Rücknahme, Pflichtbedingungen und Routenkonsistenz. Umsetzung erst nach Entscheidung. Die alte Einrichtung in INSTALLATION.md Abschnitt 4a ist kein aktueller Arbeitsauftrag.
+
 ## Work-Cloud-Prüfung 14.12.2026 · V39 · main df492c6
 
 - Der einmalige Zeitlauf im neuen Work-Kontext wurde als completed protokolliert. Eine neutrale JSON-Prüfdatei war anschließend im Zielordner vorhanden und wurde unabhängig zurückgelesen. Der zuvor fehlgeschlagene Morgenlauf bleibt ungeklärt.
@@ -81,9 +90,9 @@ Stand: 2026-12-14
 - Authentifizierter Verbrauchsendpunkt und leere Anfrage erfolgreich getestet. Zwei HTTP-400-Testanfragen (Websuche mit JSON-Modus) nach Korrektur ohne erfasste Kosten; Reservierungen gezielt freigegeben. Eine erfolgreiche Webrecherche: 13.008 Input-, 696 Output-Token, eine Suche, Worker-Kostenschätzung 0,026488 USD, keine offene Reservierung. Vorläufiges serverseitiges Monatsbudget 4 USD; Abgleich mit Rechnung und reale Budgetgrenze offen. GutEssen-Fototest nach Worker-Update offen.
 - V31 API-Pilot: optionaler zusätzlicher Knopf für maximal zehn offene Texteingänge der ausgewählten Reise (keine Anhänge, Gegenvorschläge, Rückfragen, Platz-/Etappenaufträge oder Routenoperationen); bisherige Wege bleiben unverändert. Zugang lokal pro Gerät, Kostenanzeige per Abruf. Paketformat wird clientseitig normalisiert, gegen tatsächliche Eingänge und bestehenden AiReviews-Validator geprüft, separat in Dropbox gespeichert und über vorhandenen Import übernommen. Kein Upload bei erkennbar geänderter Basis oder Eingang. Gleichzeitige Auslösung auf zwei Geräten kann weiterhin doppelte Recherchekosten verursachen; bestehende Importprüfung verhindert doppelte Übernahme.
 - V31: neun isolierte Prüfungen der Normalisierung/Filterung in der Entwicklungsumgebung erfolgreich. Zusätzlich JavaScript-Syntax von app.js und ai-reviews.js geprüft; sechs simulierte Integrationsfälle mit unverändertem AiReviews-Validator bestanden (Erfolg, falsche ID, geänderter Eingang, leer, abgebrochen, fehlender Zugang). Kein echter API-Aufruf in diesen Tests. Browser-, echte Dropbox- und iPhone-Tests sowie GitHub-Pages-Veröffentlichungsnachweis noch offen. Keine realen Reiseinhalte oder Zugangsdaten im Repo.
-- Täglicher Auslöser laut Nutzervereinbarung jetzt 16:00 Uhr (Europe/Berlin), tatsächlichen Aufgabenzeitplan bei Bedarf prüfen.
+- Historischer Auslöser 16:00 Uhr, inzwischen durch den oben dokumentierten Work-Zeitplan abgelöst.
 
-## Aktueller Arbeitsstand
+## Historischer Arbeitsstand V37 und V30
 
 - **V37** implementiert und technisch geprüft; Veröffentlichung/Live-Test offen. V36 auf dem ersten iPhone für die Übernahme bestätigt, Positions-/Kartenfehler dokumentiert. V35 als Vorversion. V34 als Vorversion, iPhone-Verschiebetest noch offen. V33 auf dem ersten iPhone als Oberfläche bestätigt. **V32** bleibt der letzte auf dem ersten iPhone bestätigte Stand. V30 und V31 sind historische Referenzen.
 
@@ -109,7 +118,7 @@ Stand: 2026-12-14
 - Ergebnisse ausschließlich als separate, validierte Bewertungspakete in Dropbox. Keine direkte Änderung der Hauptdatei, Route, Stimmen oder Entscheidungen durch die KI.
 - Die App übernimmt neue Pakete beim Öffnen bzw. Zurückkehren automatisch; manuelle Übernahme bleibt möglich.
 - Bei offenem Gegenvorschlag sind die alten Alternativen gesperrt. Die neue Bewertung ersetzt sie für die Entscheidung; die Historie bleibt erhalten.
-- „Vorschlagen“ ist keine Entscheidung. Erst „Entscheiden“ führt die hinterlegten Routenoperationen aus. Leere Operationen bedeuten bewusst keine Routenänderung.
+- „Vorschlagen“ ist keine Entscheidung. Erst „Entscheiden“ führt die hinterlegten Routenoperationen aus. Ziel ist, dass leere Operationen keine Routenänderung auslösen. Seit V36 existiert eine Ausnahme für benannte Campingplätze, siehe Qualitätsprüfung P1-6.
 - Bereits importierte, anderweitig bearbeitete oder nicht mehr passende Pakete sind korrekt zu behandeln; die Basisprüfung und der Konfliktschutz bleiben erhalten.
 - Testplanungen sind keine festgelegten Reiseziele. Ausschließlich die Nutzer treffen Reiseentscheidungen.
 
@@ -125,13 +134,13 @@ Stand: 2026-12-14
 | V32 | Direkte API-Textbewertung einschließlich Dropbox-Import auf dem ersten iPhone erfolgreich bestätigt |
 | 2026-12-13, 12:00 | Zeitgesteuerter Testlauf ausgeführt; neues Bewertungspaket um 12:04 Uhr nachweislich in Dropbox gespeichert; anschließender App-Test vom Nutzer bestätigt |
 
-## Offene Prüfungen
+## Frühere offene Prüfungen (historisch, aktueller Stand oben)
 
 - V30: Veröffentlichung prüfen; auf dem iPhone neuen Auftrag über „ChatGPT anstoßen“ kopieren, einfügen und auf eigenständiges Einlesen prüfen.
 
 - Weitere Testfälle einschließlich echter Routenoperationen, mehrerer aufeinanderfolgender Gegenvorschläge und Abgleich zwischen beiden iPhones.
 - Manuelle Auslösung und zeitgesteuerte Auslösung getrennt testen.
-- Täglichen Auslöser 16:00 Uhr unverändert lassen; tatsächlichen Zeitplan bei Bedarf prüfen.
+- Frühere Zeitangabe 16:00 Uhr überholt. Aktueller Zeitplan siehe oben.
 - Keine unnötigen neuen Bewertungsdateien für bereits bearbeitete Anliegen.
 
 ## Verbindliche Arbeitsweise für Chat und Work
@@ -146,6 +155,7 @@ Stand: 2026-12-14
 
 ## Referenzen
 
+- [QUALITAETSPRUEFUNG.md](QUALITAETSPRUEFUNG.md) – Qualitätsprüfung und offene Entscheidungen zu V39
 - [README.md](README.md) – Einstieg und Architektur
 - [DATENFORMAT.md](DATENFORMAT.md) – Datenmodell und Routenoperationen
 - [KI-BEWERTUNGEN.md](KI-BEWERTUNGEN.md) – Arbeitsauftrag und Paketformat
