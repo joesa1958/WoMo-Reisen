@@ -35,7 +35,13 @@ const AiReviews = (function reviewTools(){
   function num(v,min,max){return Number.isFinite(v)&&v>=min&&v<=max}
   function texts(a){return Array.isArray(a)&&a.every(str)}
   function links(a){return Array.isArray(a)&&a.every(l=>obj(l)&&str(l.title)&&str(l.url)&&/^https?:\/\/[^\s]+$/i.test(l.url))}
+  function location(x){
+    if(x.lat!=null&&!num(x.lat,-90,90)||x.lon!=null&&!num(x.lon,-180,180))fail('Koordinaten ungültig');
+    if(x.tags!=null&&!texts(x.tags))fail('Stichworte ungültig');
+  }
   function cand(c){
+    location(c);
+    if(c.hardFail!=null&&typeof c.hardFail!=='boolean')fail('Ausschluss ungültig');
     only(c,["id","name","place","lat","lon","price","scores","hardFail","clarify","checks","summary","links"]);
     if(!okid(c.id)||!str(c.name)||!c.name.trim()||!obj(c.scores)||Object.values(c.scores).some(v=>!num(v,0,10)))fail("Campingplatz ungültig");
     if(c.price!=null&&!num(c.price,0,1e6))fail("Preis ungültig");
@@ -46,7 +52,10 @@ const AiReviews = (function reviewTools(){
   function station(s){
     only(s,["id","name","nights","ort","status","chosen","lat","lon","cc","note","tags","legIn","candidates"]);
     if(!okid(s.id)||!str(s.name)||!s.name.trim()||!Number.isInteger(s.nights)||!num(s.nights,0,366)||!Array.isArray(s.candidates)||!["offen","optional",undefined].includes(s.ort)||!["offen","fav",undefined].includes(s.status))fail("Neue Station ungültig");
-    s.candidates.forEach(cand);if(s.chosen!=null&&!s.candidates.some(c=>c.id===s.chosen))fail("Platz fehlt");
+    location(s);
+    s.candidates.forEach(cand);
+    if(new Set(s.candidates.map(c=>c.id)).size!==s.candidates.length)fail('Doppelte Platzkennung');
+    if(s.chosen!=null&&!s.candidates.some(c=>c.id===s.chosen&&!c.hardFail))fail('Platz fehlt oder ist ausgeschlossen');
     if(s.legIn!=null)leg(s.legIn);
   }
   function options(T,opts){
@@ -70,7 +79,7 @@ const AiReviews = (function reviewTools(){
           if(r.t==="remove"){only(r,["t","id"]);if(fixed)fail("Bestätigte Station geschützt");t.stations=t.stations.filter(x=>x.id!==s.id);}
           else if(r.t==="replace"){only(r,["t","id","station"]);if(fixed)fail("Bestätigte Station geschützt");station(r.station);if(r.station.id!==s.id&&find(r.station.id))fail("Doppelte Station");t.stations[t.stations.indexOf(s)]=copy(r.station);}
           else if(r.t==="nights"){only(r,["t","id","n"]);if(fixed||!Number.isInteger(r.n)||!num(r.n,0,366))fail("Nächte ungültig oder Station geschützt");s.nights=r.n;}
-          else if(r.t==="patch"){only(r,["t","id","patch"]);only(r.patch,["legIn","note","tags","lat","lon","cc"]);if(fixed&&Object.keys(r.patch).some(k=>k!=="legIn"))fail("Bestätigte Station geschützt");if(own(r.patch,"legIn"))leg(r.patch.legIn);Object.assign(s,copy(r.patch));}
+          else if(r.t==="patch"){only(r,["t","id","patch"]);only(r.patch,["legIn","note","tags","lat","lon","cc"]);if(fixed&&Object.keys(r.patch).some(k=>k!=="legIn"))fail("Bestätigte Station geschützt");if(own(r.patch,"legIn"))leg(r.patch.legIn);location(r.patch);Object.assign(s,copy(r.patch));}
           else if(r.t==="addCand"){only(r,["t","id","cand"]);if(s.status==="fest")fail("Gebuchter Platz geschützt");cand(r.cand);if((s.candidates||[]).some(c=>c.id===r.cand.id))fail("Doppelter Platz");(s.candidates||(s.candidates=[])).push(copy(r.cand));}
           else if(r.t==="choose"){only(r,["t","id","cand"]);if(s.status==="fest"||!(s.candidates||[]).some(c=>c.id===r.cand&&!c.hardFail&&!c.dropped))fail("Platz ungültig oder gebucht");s.chosen=r.cand;}
           else fail("Nicht freigegebene Routenoperation");
@@ -121,6 +130,8 @@ const AiReviews = (function reviewTools(){
         const i=next.inbox.find(i=>i.id===x);
         if(!i||i.status==="bewertet")fail("Eingang inzwischen geändert oder bereits bewertet");
         i.status="bewertet";i.review=entry.review.id;
+        const previous=i.re&&next.reviews.find(r=>r.id===i.re);
+        if(previous)previous.replacedBy=entry.review.id;
       }
       next.reviews.unshift({...copy(entry.review),aiBasis:p.basis,aiPackage:p.id,votes:{},comments:[]});
     }
@@ -139,10 +150,11 @@ const AiReviews = (function reviewTools(){
     return "applied";
   }
   function canDecide(doc,T,R,O){
-    if(!R.aiBasis)return true;
+    const affectsRoute=!!O?.ops?.length||String(O?.title||'').includes(',');
+    if(!R.aiBasis)return !affectsRoute;
     // A selected alternative without operations records only a human decision.
     if(!Array.isArray(O?.ops))return false;
-    if(O.ops.length&&basis(doc,T)!==R.aiBasis)return false;
+    if(affectsRoute&&basis(doc,T)!==R.aiBasis)return false;
     try{options(T,[O]);return true}catch(e){return false}
   }
   return {basis,apply,canDecide};

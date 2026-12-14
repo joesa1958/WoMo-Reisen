@@ -8,17 +8,27 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/womo-reisen.json';
 const FILES_DIR = '/womo-reisen';
 const LS = 'wreisen.';   // eigener Präfix – 'womo.' benutzt die Wohnmobil-Checkliste auf derselben Domain
-const APP_VERSION = 39;
+const APP_VERSION = 40;
 
 /* ---------- Hilfen ---------- */
 /* Was steht für KI-Assistent an? (neue Einträge, unbeantwortete Kommentare, Stationen ohne Campingplatz, neu zu rechnende Etappen) */
 function legNeedsWork(L){
-  return !L||!Number.isFinite(L.km)||L.km<0||!Number.isFinite(L.h)||L.h<0||/neu$/.test(L.note||'');
+  return !L||!Number.isFinite(L.km)||L.km<0||!Number.isFinite(L.h)||L.h<0||L.km>0&&(L.h===0||L.km/L.h>180)||/neu$/.test(L.note||'');
 }
-function routeCandidate(doc,T,S){return chosenOf(S)||bestCands(doc,T,S).find(c=>!c.hardFail)||null;}
+function eligible(c){return !!c&&!c.hardFail&&!c.dropped}
+function routeCandidate(doc,T,S){
+  if(S.chosen)return eligible(chosenOf(S))?chosenOf(S):null;
+  if(S.status==='fest')return null;
+  return bestCands(doc,T,S).find(eligible)||null;
+}
+function excluded(S){
+  return S.chosen?!eligible(chosenOf(S)):S.status==='fest'||(S.candidates||[]).some(c=>!c.dropped&&c.hardFail)&&!S.candidates.some(eligible);
+}
 function routeDataGaps(doc,T,S){
   const C=routeCandidate(doc,T,S), gaps=[];
+  if(excluded(S))gaps.push('Platz ausgeschlossen oder Zuordnung ungültig – Auswahl prüfen');
   if(!C)gaps.push('Campingplatz fehlt');
+  if(C?.clarify?.length)gaps.push('Offene Platzfragen');
   if(!stationCoords(S,C))gaps.push('Kartenlage fehlt');
   else if(C&&!validCoords([C.lat,C.lon]))gaps.push('Genaue Campingplatzlage fehlt');
   if(C&&(!Number.isFinite(C.price)||C.price<0))gaps.push('Übernachtungspreis fehlt');
@@ -36,17 +46,7 @@ function initialPlanItem(op){
 function needsInitialPlan(T){
   return !!T&&!T.initialPlanRequested&&['inbox','stations','reviews','history'].every(k=>Array.isArray(T[k])&&!T[k].length);
 }
-function enqueueInitialPlanRepairs(){
-  const who=me();if(!who)return 0;
-  let n=0;const d=computeView();
-  for(const id of d.order||[]){
-    if(needsInitialPlan(d.trips[id])){
-      store.pending.push({t:'repairInitialPlan',trip:id,id,who,ts:Date.now()});n++;
-    }
-  }
-  if(n)persist();
-  return n;
-}
+
 function aiTodo(T) {
   const out = [];
   const lastNotC = cs => { const c = (cs || []).filter(Boolean); return c.length && c[c.length - 1].who !== 'C'; };
@@ -92,8 +92,12 @@ function fmtWhen(ts) {
   if (d.toDateString() === y.toDateString()) return 'gestern ' + fmtTime(ts);
   return d.toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' }) + ' ' + fmtTime(ts);
 }
-const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
-const dShort = iso => { const d = new Date(iso + 'T12:00:00'); return `${WD[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}.`; };
+const addDays=(iso,n)=>{
+  const d=new Date(iso+'T00:00:00Z');
+  if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==iso)return null;
+  d.setUTCDate(d.getUTCDate()+n);return Number.isFinite(+d)?d.toISOString().slice(0,10):null;
+};
+const dShort = iso => { if(!addDays(iso,0))return 'Datum prüfen';const d = new Date(iso + 'T12:00:00'); return `${WD[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}.`; };
 const num1 = x => x == null || isNaN(x) ? '–' : (Math.round(x * 10) / 10).toFixed(1).replace('.', ',');
 const eur = x => 'EUR ' + Math.round(x).toLocaleString('de-DE') + ',-';
 const hrs = h => { const m = Math.round(h * 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
@@ -131,6 +135,7 @@ function ensure(doc) {
 }
 function reviewState(T,R) {
   if(R.done)return 'done';
+  if(R.replacedBy)return 'replaced';
   const linked=(T.inbox||[]).filter(i=>i.re===R.id);
   if(linked.some(i=>i.status!=='bewertet'))return 'waiting';
   if(linked.some(i=>i.status==='bewertet'&&i.review&&i.review!==R.id&&T.reviews.some(x=>x.id===i.review)))return 'replaced';
@@ -190,17 +195,13 @@ function moveStation(T,op){
   if(op.dir!==-1&&op.dir!==1)return false;
   const i=T.stations.findIndex(s=>s.id===op.s),j=i+op.dir;
   if(i<0||j<0||j>=T.stations.length||T.stations[j].id!==op.neighbor)return false;
-  const historyId='h-'+op.ts+'-before-move';
-  if(T.history.some(h=>h.id===historyId))return false;
   const old=T.stations.map(s=>s.id);
   const oldPrev=new Map(old.map((id,k)=>[id,k?old[k-1]:null]));
-  const before={id:historyId,ts:op.ts,who:op.who,title:'Vor Verschieben: '+T.stations[i].name,lines:[],stations:clone(T.stations),weights:clone(T.weights),homeLeg:T.homeLeg?clone(T.homeLeg):null};
   const moved=T.stations[i];
   [T.stations[i],T.stations[j]]=[T.stations[j],T.stations[i]];
   const pendingLeg=()=>({warn:true,note:'Reihenfolge geändert – KI-Assistent rechnet neu'});
   T.stations.forEach((s,k)=>{if(oldPrev.get(s.id)!==(k?T.stations[k-1].id:null))s.legIn=pendingLeg();});
   if(old.at(-1)!==T.stations.at(-1).id)T.homeLeg=pendingLeg();
-  T.history.unshift(before);
   pushHistory(T,op,moved.name+' verschoben',[String(i+1)+' → '+String(j+1),'Betroffene Etappen werden neu berechnet']);
   return true;
 }
@@ -233,6 +234,7 @@ function campDecisionPlan(T,R,O){
     return {mode:'choose',station:existing.id,candidate:c?.id||null,camp,place,links};
   }
   // Prefer a named existing comparison point, otherwise append; no existing stop is removed.
+  if(same.some(s=>s.status==='fest'))return {mode:'conflict'};
   const anchor=comparisonAnchor(T,O);
   return {mode:'insert',before:anchor?.id||same[0]?.id||null,camp,place,links};
 }
@@ -244,7 +246,6 @@ function completeCampDecision(T,R,O,op,plan){
   if(!/^[a-zA-Z0-9_-]+$/.test(idPart)||T.stations.some(s=>s.id===sid||(s.candidates||[]).some(c=>c.id===cid)))return false;
   const unknown=()=>({warn:true,note:'Campingplatzentscheidung – KI-Assistent rechnet neu'});
   const cand={id:cid,name:plan.camp,place:plan.place,price:null,scores:{},summary:[O.effect,O.note].filter(Boolean).join('\n'),clarify:['Lage, Stellplatz, Zufahrt und Preis prüfen'],links:plan.links.map(s=>({title:s.title,url:s.url}))};
-  const old=clone(T.stations),oldHome=T.homeLeg?clone(T.homeLeg):null;
   if(plan.mode==='choose'){
     const s=findSt(T,plan.station);
     if(!s||s.status==='fest')return false;
@@ -261,7 +262,6 @@ function completeCampDecision(T,R,O,op,plan){
     T.stations.splice(i,0,{id:sid,name:plan.place,nights:1,ort:'ok',status:'fav',chosen:cid,note:'Aufenthaltsdauer vorläufig: 1 Nacht. Aus Entscheidung übernommen; frei anpassbar.',legIn:unknown(),candidates:[cand]});
     if(T.stations[i+1])T.stations[i+1].legIn=unknown();else T.homeLeg=unknown();
   }else return false;
-  T.history.unshift({id:'h-'+op.ts+'-before-decision',ts:op.ts,who:op.who,title:'Vor Campingplatzentscheidung',lines:[],stations:old,weights:clone(T.weights),homeLeg:oldHome});
   return true;
 }
 function validCoords(p){return Array.isArray(p)&&p.length===2&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&Math.abs(p[0])<=90&&Math.abs(p[1])<=180;}
@@ -274,7 +274,7 @@ function stationPlacement(T,op){
   const S=findSt(T,op.s);if(!S||!Array.isArray(op.order)||JSON.stringify(op.order)!==JSON.stringify(T.stations.map(s=>s.id))||(S.chosen||null)!==op.chosen)return false;
   if(op.before===S.id||op.before!==null&&!findSt(T,op.before)||op.coords!==null&&!validCoords(op.coords))return false;
   const C=op.chosen&&(S.candidates||[]).find(c=>c.id===op.chosen);if(op.chosen&&!C)return false;
-  const old=clone(T.stations),oldHome=T.homeLeg?clone(T.homeLeg):null,oldIds=T.stations.map(s=>s.id);
+  const oldIds=T.stations.map(s=>s.id);
   const previous=new Map(oldIds.map((id,i)=>[id,i?oldIds[i-1]:null]));
   const prevCoords=stationCoords(S,C),changed=op.coords!==null&&JSON.stringify(op.coords)!==JSON.stringify(prevCoords);
   const next=T.stations.filter(s=>s.id!==S.id),i=op.before===null?next.length:next.findIndex(s=>s.id===op.before);
@@ -286,15 +286,130 @@ function stationPlacement(T,op){
   const pending=()=>({warn:true,note:'Position / Lage geändert – KI-Assistent rechnet neu'});
   next.forEach((s,k)=>{if(previous.get(s.id)!==(k?next[k-1].id:null)||(changed&&(s.id===S.id||next[k-1]?.id===S.id)))s.legIn=pending();});
   if(oldIds.at(-1)!==next.at(-1)?.id||changed&&next.at(-1)?.id===S.id)T.homeLeg=pending();
-  T.history.unshift({id:'h-'+op.ts+'-before-placement',ts:op.ts,who:op.who,title:'Vor Positions-/Lagekorrektur',lines:[],stations:old,weights:clone(T.weights),homeLeg:oldHome});
   pushHistory(T,op,S.name+': Position / Lage geändert',[]);
   return true;
 }
-function pushHistory(T, op, title, lines) {
-  T.history.unshift({ id: 'h-' + op.ts, ts: op.ts, who: op.who, title, lines, stations: clone(T.stations), weights: clone(T.weights), homeLeg: T.homeLeg ? clone(T.homeLeg) : null });
-  if (T.history.length > 60) T.history.length = 60;
+function snapshot(T,op,title,lines=[],suffix=''){
+  return {id:'h-'+(op.oid||op.ts)+suffix,ts:op.ts,who:op.who,title,lines,
+    stations:clone(T.stations),weights:clone(T.weights||{}),homeLeg:clone(T.homeLeg||null),
+    decisions:T.reviews.filter(r=>r.done?.route&&!r.done.reversed).map(r=>r.id)};
 }
-function applyOp(doc, op) {
+function pushHistory(T,op,title,lines){
+  T.history.unshift(snapshot(T,op,title,lines));
+  if(T.history.length>60)T.history.length=60;
+}
+function restoreRoute(T,H,op){
+  const next=clone(H.stations);
+  for(const s of T.stations){
+    const target=next.find(x=>x.id===s.id);
+    for(const c of s.candidates||[]){
+      const dest=target?.candidates?.find(x=>x.id===c.id);
+      if(!c.comments?.length)continue;
+      if(dest)dest.comments=clone(c.comments);
+      else{
+        T.archivedComments=T.archivedComments||[];
+        if(!T.archivedComments.some(x=>equal(x.comments,c.comments)))
+          T.archivedComments.push({place:c.name,station:s.name,comments:clone(c.comments)});
+      }
+    }
+    if(target&&s.comments)target.comments=clone(s.comments);
+  }
+  for(const r of T.reviews){
+    if(!r.done)continue;
+    if(r.done.route&&H.decisions){
+      if(H.decisions.includes(r.id))delete r.done.reversed;
+      else r.done.reversed=true;
+    }else if(!H.decisions||!Object.hasOwn(r.done,'route'))r.done.checkRoute=true;
+  }
+  T.stations=next;
+  if(H.weights)T.weights=clone(H.weights);
+  if('homeLeg' in H)T.homeLeg=clone(H.homeLeg||null);
+  pushHistory(T,op,'Zurück auf „'+H.title+'“',[]);
+}
+function bookingIssue(before,after,op){
+  for(const s of before.stations){
+    const n=after&&findSt(after,s.id);
+    if(s.status==='fest'){
+      const unlock=op.t==='setStation'&&op.s===s.id&&op.unlock&&op.patch.status==='offen'&&Object.keys(op.patch).length===1;
+      const offset=(t,x)=>t.stations.slice(0,t.stations.indexOf(x)).reduce((sum,p)=>sum+Number(p.nights||0),0);
+      if(!unlock&&(!n||n.status!=='fest'||n.chosen!==s.chosen||n.nights!==s.nights||
+        n.name!==s.name||chosenOf(n)?.name!==chosenOf(s)?.name||chosenOf(n)?.dropped||
+        (after.start||'')!==(before.start||'')||offset(before,s)!==offset(after,n)))
+        return 'Fester Platz bei '+s.name+' geschützt. Vor Änderungen an Platz oder Termin die Markierung „fest“ bewusst lösen.';
+    }
+    if(s.ort==='ok'&&after&&(!n||n.ort!=='ok'||n.name!==s.name)&&!(op.t==='setStation'&&op.s===s.id&&op.patch.ort))
+      return 'Bestätigter Ort geschützt. Bitte zuerst die Ortsbestätigung aufheben.';
+  }
+  return '';
+}
+// Vergleich der tatsächlich benutzten Ziele, auch bei implizitem Platzvorschlag.
+function endpoints(doc,T){
+  return T.stations.map(s=>{
+    const c=routeCandidate(doc,T,s);
+    return [s.id,s.name,c?.id||null,c?.name||null,stationCoords(s,c)];
+  });
+}
+function reconcileLegs(old,T,doc,operations=[]){
+  const next=endpoints(doc,T), prior=new Map(old.map((p,i)=>[p[0],[old[i-1]||null,p]]));
+  const supplied=new Set();
+  for(const a of operations){
+    if(a.t==='patch'&&a.patch.legIn)supplied.add(a.id);
+    if(['insert','replace'].includes(a.t)&&a.station.legIn)supplied.add(a.station.id);
+  }
+  const pending=()=>({warn:true,note:'Verbindung geändert – KI-Assistent rechnet neu'});
+  next.forEach((p,i)=>{
+    if(!supplied.has(p[0])&&!equal(prior.get(p[0]),[next[i-1]||null,p]))T.stations[i].legIn=pending();
+  });
+  if(!next.length)T.homeLeg=null;
+  else if(!equal(old.at(-1),next.at(-1))&&!operations.some(a=>a.t==='homeLeg'))T.homeLeg=pending();
+}
+
+function applyOp(doc,op){
+  if(['setCritOff','setCrit','setWeight','resetWeight'].includes(op.t)){
+    const list=op.trip?[doc.trips[op.trip]].filter(Boolean):Object.values(doc.trips);
+    const points=list.map(t=>endpoints(doc,t));
+    mutate(doc,op);
+    list.forEach((t,i)=>reconcileLegs(points[i],t,doc));
+    return;
+  }
+  const t=doc.trips[op.trip];
+  if(!t||!['setTrip','delTrip','setStation','dropCand','delStation','restore','decide','stationPlacement','moveStation'].includes(op.t))
+    return mutate(doc,op);
+  const next={...t,stations:clone(t.stations),history:t.history.slice(),reviews:clone(t.reviews),weights:clone(t.weights||{})};
+  if(t.archivedComments)next.archivedComments=clone(t.archivedComments);
+  const trial={...doc,trips:{...doc.trips,[op.trip]:next}};
+  mutate(trial,op);
+  if(op.t==='decide'&&(!next.reviews.find(r=>r.id===op.r)?.done||t.reviews.find(r=>r.id===op.r)?.done))
+    return 'Entscheidung nicht mehr anwendbar. Bitte neu prüfen.';
+  if(['moveStation','restore'].includes(op.t)&&next.history[0]===t.history[0])
+    return 'Änderung nicht nachvollziehbar. Bitte erneut prüfen.';
+  if(trial.trips[op.trip])for(const s of next.stations){
+    const was=findSt(t,s.id);
+    if((s.chosen||s.status==='fest')&&excluded(s)&&(!was||!equal([s.chosen,s.status,chosenOf(s)],[was.chosen,was.status,chosenOf(was)]))&&!(op.unlock&&s.status==='offen'))
+      return 'Ausgeschlossener oder fehlender Platz. Bitte Auswahl prüfen.';
+  }
+  const issue=bookingIssue(t,trial.trips[op.trip],op);
+  if(issue)return issue;
+  if(!trial.trips[op.trip]){delete doc.trips[op.trip];doc.order=trial.order;return}
+  if(op.t!=='restore'&&op.t!=='setTrip'){
+    const ops=op.t==='decide'&&next.reviews.find(r=>r.id===op.r)?.done?.ts===op.ts?
+      t.reviews.find(r=>r.id===op.r)?.options?.find(o=>o.k===op.k)?.ops||[]:[];
+    reconcileLegs(endpoints(doc,t),next,doc,ops);
+    if(next.history[0]&&next.history[0]!==t.history[0]){
+      const current=next.history[0];
+      next.history[0]=snapshot(next,op,current.title,current.lines);
+    }
+  }
+  if(!equal(t.stations,next.stations)||!equal(t.homeLeg,next.homeLeg)||!equal(t.weights,next.weights)){
+    const after=next.history[0]!==t.history[0]?next.history[0]:snapshot(next,op,'Platzauswahl geändert');
+    const before=snapshot(t,op,'Vorher · '+after.title,[],'-before');
+    const prev=t.history[0];
+    const same=prev&&['stations','weights','homeLeg','decisions'].every(k=>equal(prev[k],before[k]));
+    next.history=[after,...(same?[]:[before]),...t.history].slice(0,60);
+  }
+  Object.assign(t,next);
+}
+function mutate(doc, op) {
   if (op.t === 'aiImport') { try { AiReviews.apply(doc, op.package); } catch (e) { /* Stale packages are never applied on conflict replay. */ } return; }
   if (op.t === 'addTrip') { if (!doc.trips[op.id]) { doc.trips[op.id] = { name: op.name, period: op.period || '', start: op.start || '', inbox: op.plan===true?[initialPlanItem(op)]:[], ...(op.plan===true?{initialPlanRequested:true}:{}), reviews: [], stations: [], history: [], weights: {} }; doc.order.unshift(op.id); } return; }
   if (op.t === 'setWeight' && !op.trip) { doc.profile.weights[op.key] = op.val; return; }
@@ -309,7 +424,8 @@ function applyOp(doc, op) {
     case 'resetWeight': delete T.weights[op.key]; return;
     case 'setCrit': T.crit = T.crit || {}; if (op.on == null) delete T.crit[op.key]; else T.crit[op.key] = !!op.on; return;
     case 'addInbox': if (!T.inbox.some(x => x.id === op.item.id)) T.inbox.unshift(op.item); return;
-    case 'delInbox': if(T.inbox.some(x=>x.id===op.id&&x.id==='in-plan-'+op.trip))T.initialPlanRequested=true; T.inbox = T.inbox.filter(x => x.id !== op.id); return;
+    case 'delInbox': {const item=T.inbox.find(x=>x.id===op.id);const parent=item?.re&&T.reviews.find(r=>r.id===item.re);
+      if(parent&&item.status==='bewertet'&&item.review&&item.review!==parent.id)parent.replacedBy=item.review;} if(T.inbox.some(x=>x.id===op.id&&x.id==='in-plan-'+op.trip))T.initialPlanRequested=true; T.inbox = T.inbox.filter(x => x.id !== op.id); return;
     case 'vote': { const R = T.reviews.find(x => x.id === op.r); if (R && reviewState(T,R)==='open') { R.votes = R.votes || {}; R.votes[op.who] = op.k; } return; }
     case 'decide': {
       const R = T.reviews.find(x => x.id === op.r); if (!R || reviewState(T,R)!=='open') return;
@@ -318,7 +434,7 @@ function applyOp(doc, op) {
       if(plan){
         if(!completeCampDecision(T,R,O,op,plan))return;
       }else (O.ops || []).forEach(r => applyRouteOp(T, r));
-      R.done = { k: op.k, who: op.who, ts: op.ts };
+      R.done = { k: op.k, who: op.who, ts: op.ts,route:!!plan||!!O.ops?.length };
       pushHistory(T, op, `${R.title}: ${op.k} übernommen`, [O.title + (O.effect ? ' · ' + O.effect : ''),...(plan?.mode==='insert'?['Campingplatz in Route eingefügt; zunächst 1 Nacht.']:plan?['Campingplatz in Route übernommen.']:[])]);
       return;
     }
@@ -327,15 +443,13 @@ function applyOp(doc, op) {
     case 'setStation': { const S = findSt(T, op.s); if (!S) return; const before = clone(S); Object.assign(S, op.patch);
       const what = op.patch.ort ? `${S.name}: ${ORT[op.patch.ort]}` : op.patch.status ? `${S.name}: ${({ fest: 'fest', fav: 'Favorit', offen: 'offen' })[op.patch.status]}` : op.patch.nights != null ? `${S.name}: ${op.patch.nights} Nächte (vorher ${before.nights})` : op.patch.chosen ? `${S.name}: Platz gewählt` : `${S.name} geändert`;
       pushHistory(T, op, what, []); return; }
-    case 'delStation': { const i = T.stations.findIndex(x => x.id === op.s); if (i < 0) return; const [S] = T.stations.splice(i, 1); const N = T.stations[i];
-      if (N) { N.legIn = Object.assign({}, N.legIn || {}, { warn: true, note: `Etappe geändert (${S.name} entfernt) – KI-Assistent rechnet beim nächsten Anstoß neu` }); }
-      else if (T.homeLeg) T.homeLeg = Object.assign({}, T.homeLeg, { warn: true, note: `Rückfahrt geändert (${S.name} entfernt) – KI-Assistent rechnet neu` });
+    case 'delStation': { const i = T.stations.findIndex(x => x.id === op.s); if (i < 0) return; const [S] = T.stations.splice(i, 1);
       pushHistory(T, op, `${S.name} aus der Route entfernt`, [`${S.nights} ${S.nights === 1 ? 'Nacht' : 'Nächte'}`]); return; }
     case 'clarified': { const S = findSt(T, op.s); const C = S && (S.candidates || []).find(c => c.id === op.c); if (C) { C.clarify = (C.clarify || []).filter(x => x !== op.item); if (!C.clarify.length) delete C.clarify; } return; }
-    case 'dropCand': { const S = findSt(T, op.s); if (!S) return; const C = (S.candidates || []).find(c => c.id === op.c); if (C) C.dropped = !C.dropped; if (S.chosen === op.c && C && C.dropped) S.chosen = null; return; }
+    case 'dropCand': { const S = findSt(T, op.s); if (!S) return; const C = (S.candidates || []).find(c => c.id === op.c); if (C) C.dropped = op.drop ?? !C.dropped; if (S.chosen === op.c && C && C.dropped) { S.chosen = null; S.status='offen'; } return; }
     case 'comment': { const S = findSt(T, op.s); const C = S && (S.candidates || []).find(c => c.id === op.c); const tgt = C || S; if (!tgt) return; tgt.comments = tgt.comments || []; if (!tgt.comments.some(x => x.id === op.item.id)) tgt.comments.push(op.item); return; }
     case 'rcomment': { const R = T.reviews.find(x => x.id === op.r); if (!R) return; R.comments = R.comments || []; if (!R.comments.some(x => x.id === op.item.id)) R.comments.push(op.item); return; }
-    case 'restore': { const H = T.history.find(h => h.id === op.h); if (!H) return; T.stations = clone(H.stations); if (H.weights) T.weights = clone(H.weights); if ('homeLeg' in H) T.homeLeg = H.homeLeg ? clone(H.homeLeg) : null; pushHistory(T, op, `Zurück auf „${H.title}“`, []); return; }
+    case 'restore': {const H=T.history.find(h=>h.id===op.h);if(H)restoreRoute(T,H,op);return}
   }
 }
 
@@ -346,47 +460,248 @@ function weightsOf(doc, T) { const W = Object.assign({}, doc.profile.weights, T 
 function critLabel(doc, k) { const c = doc.profile.criteria.find(x => x.k === k); return c ? c.label : k; }
 function candScore(doc, T, C) {
   if (!C || !C.scores) return null;
-  if (C.hardFail) return 0;
+  if (!eligible(C)) return null;
   const W = weightsOf(doc, T); let pos = 0, sum = 0, neg = 0;
   Object.entries(C.scores).forEach(([k, s]) => { const w = W[k]; if (w == null || s == null) return; if (w > 0) { pos += w; sum += w * s; } else if (w < 0) neg += -w * s; });
   if (!pos) return null;
   return Math.max(0, Math.min(10, (sum - neg) / pos));
 }
 const chosenOf = S => (S.candidates || []).find(c => c.id === S.chosen) || null;
-function stationScore(doc, T, S) { const C = chosenOf(S); if (C) return candScore(doc, T, C); const best = bestCands(doc, T, S)[0]; return best ? candScore(doc, T, best) : null; }
+function stationScore(doc,T,S){return candScore(doc,T,routeCandidate(doc,T,S))}
 function bestCands(doc, T, S) { return (S.candidates || []).filter(c => !c.dropped).map(c => ({ c, s: candScore(doc, T, c) })).sort((a, b) => (b.s ?? -1) - (a.s ?? -1)).map(x => x.c); }
 function tourInfo(doc, T) {
   let n = 0, ns = 0, km = 0, h = 0, cost = 0, toll = 0, warn = 0, pendingLegs=0; const crit = {};
-  const addLeg=L=>{if(legNeedsWork(L)){pendingLegs++;return;}km+=+L.km||0;h+=+L.h||0;toll+=+L.toll||0;if(L.warn)warn++;};
+  let unknownToll=0,partialScore=false;
+  const addLeg=L=>{if(legNeedsWork(L)){pendingLegs++;return;}km+=+L.km||0;h+=+L.h||0;if(!Number.isFinite(L.toll)||L.toll<0)unknownToll++;else toll+=L.toll;if(L.warn)warn++;};
   const W = weightsOf(doc, T);
   let date = T.start || null; const dates = {};
   T.stations.forEach(S => {
     const nights = +S.nights || 0; dates[S.id] = date ? { from: date, to: addDays(date, nights) } : null; if (date) date = addDays(date, nights);
     n += nights;
     addLeg(S.legIn);
-    const C = chosenOf(S) || bestCands(doc, T, S)[0];
+    const C = routeCandidate(doc,T,S);
     const sc = candScore(doc, T, C);
-    if (sc != null) { ns += nights || 1; S._sc = sc; } else delete S._sc;
+    if(nights&&(!C||Object.keys(W).some(k=>W[k]>0&&!Number.isFinite(C.scores?.[k]))))partialScore=true;
+    if (sc != null) { ns += nights; S._sc = sc; } else delete S._sc;
     if (C && C.price) cost += C.price * nights;
-    if (C && C.scores) Object.entries(C.scores).forEach(([k, s]) => { if ((W[k] || 0) > 0) { crit[k] = crit[k] || [0, 0]; crit[k][0] += s * (nights || 1); crit[k][1] += nights || 1; } });
+    if (C && C.scores) Object.entries(C.scores).forEach(([k, s]) => { if ((W[k] || 0) > 0) { crit[k] = crit[k] || [0, 0]; crit[k][0] += s * nights; crit[k][1] += nights; } });
   });
   if (T.stations.length) addLeg(T.homeLeg);
   let note = null;
-  if (ns) note = T.stations.reduce((a, S) => a + (S._sc != null ? S._sc * ((+S.nights) || 1) : 0), 0) / ns;
-  const avg = Object.entries(crit).map(([k, [s, c]]) => ({ k, v: s / c, w: W[k] }));
+  if (ns&&!T.stations.some(excluded)) note = T.stations.reduce((a, S) => a + (S._sc != null ? S._sc * (+S.nights||0) : 0), 0) / ns;
+  const avg = Object.entries(crit).filter(([,v])=>v[1]>0).map(([k, [s, c]]) => ({ k, v: s / c, w: W[k] }));
   const strong = avg.filter(x => x.v >= 8).sort((a, b) => b.w - a.w).slice(0, 3).map(x => critLabel(doc, x.k));
   const weak = avg.filter(x => x.v < 6).sort((a, b) => b.w - a.w).slice(0, 2).map(x => critLabel(doc, x.k));
   const count = { fest: 0, fav: 0, offen: 0 }; T.stations.forEach(S => { count[S.status || 'offen'] = (count[S.status || 'offen'] || 0) + 1; });
-  return { n, km, h, cost, toll, warn, pendingLegs, note, strong, weak, dates, count, end: date };
+  return { n, km, h, cost, toll, warn, unknownToll,partialScore,pendingLegs, note, strong, weak, dates, count, end: date };
 }
 
 /* ---------- Zustand und Abgleich ---------- */
-const store = { base: ensure(lsGet('base', null)), rev: lsGet('rev', null), pending: lsGet('pending', []), lastSync: lsGet('lastSync', null), status: 'idle', error: '' };
-let view = computeView();
-function computeView() { const d = ensure(clone(store.base)); store.pending.forEach(op => applyOp(d, op)); return d; }
-function persist() { lsSet('base', store.base); lsSet('rev', store.rev); lsSet('pending', store.pending); lsSet('lastSync', store.lastSync); }
-function commit(op) { op.ts = op.ts || Date.now(); op.who = op.who || me(); store.pending.push(op); persist(); view = computeView(); render(); scheduleSync(); }
+// Ein atomarer Datensatz. Bei Schreibfehler bleibt der letzte Stand vollständig erhalten.
+const STATE='state40';
+let diskVersion=null, storageProblem='', corrupt=false;
+function checkedDoc(raw){
+  const list=a=>a==null||Array.isArray(a);
+  const object=x=>x&&typeof x==='object'&&!Array.isArray(x);
+  const texts=x=>list(x)&&(!x||x.every(v=>typeof v==='string'));
+  const requireValid=valid=>{if(!valid)throw Error('Ungültige Reisedaten. Letzter Stand bleibt erhalten. Bitte Sicherung prüfen.')};
+  function ids(a){
+    requireValid(list(a));
+    const seen=new Set();
+    for(const x of a||[]){
+      requireValid(object(x)&&typeof x.id==='string'&&x.id&&!seen.has(x.id));
+      seen.add(x.id);
+    }
+  }
+  requireValid(object(raw?.trips)&&list(raw.order)&&list(raw.appliedOps)&&list(raw.profile?.criteria)&&list(raw.profile?.info));
+  for(const item of raw.profile?.info||[])requireValid(object(item)&&list(item.lines));
+  for(const t of Object.values(raw.trips)){
+    requireValid(object(t)&&list(t.history)&&list(t.aiImports)&&list(t.archivedComments));
+    ids(t.stations);ids(t.reviews);ids(t.inbox);
+    for(const s of t.stations||[]){
+      requireValid(texts(s.tags)&&list(s.comments));
+      ids(s.candidates);
+      for(const c of s.candidates||[])requireValid(texts(c.checks)&&texts(c.clarify)&&list(c.comments)&&list(c.links));
+    }
+    for(const r of t.reviews||[]){
+      requireValid(list(r.options)&&list(r.comments)&&list(r.sources)&&list(r.facts));
+      for(const o of r.options||[])requireValid(object(o)&&list(o.ops));
+    }
+    for(const h of t.history||[])requireValid(object(h)&&Array.isArray(h.stations)&&list(h.lines));
+  }
+  return ensure(raw);
+}
 
+function loadState(){
+  try{
+    const read=k=>JSON.parse(localStorage.getItem(LS+k)??'null');
+    const saved=read(STATE);
+    const d=saved||{base:read('base')||emptyDoc(),rev:read('rev'),pending:read('pending')||[],lastSync:read('lastSync')};
+    if(!Array.isArray(d.pending)||d.pending.some(o=>!o||typeof o.t!=='string')||!d.base?.trips||saved&&(!saved.serial||!Array.isArray(saved.conflicts)))throw Error();
+    diskVersion=d.serial||null;
+    return {...d,base:checkedDoc(d.base),conflicts:d.conflicts||[],legacy:saved?!!d.legacy:!!(d.rev||d.pending.length||Object.keys(d.base.trips).length)};
+  }catch{
+    corrupt=true;storageProblem='Lokaler Stand nicht lesbar. Keine Übertragung. Zuerst Sicherung prüfen.';
+    return {base:emptyDoc(),pending:[],conflicts:[]};
+  }
+}
+const store={...loadState(),status:'idle',error:''};
+let view;
+function computeView(){const d=ensure(clone(store.base));for(const op of store.pending)if(!op.uncertain)applyOp(d,clone(op));return d}
+function verifyLocal(){
+  if(corrupt)throw Error(storageProblem);
+  const old=JSON.parse(localStorage.getItem(LS+STATE)??'null');
+  if((old?.serial||null)!==diskVersion)throw Error('Anderes Fenster hat gespeichert. Eingabe sichern und Seite neu laden.');
+}
+function persist(next={}){
+  const {base,rev,pending,lastSync,conflicts,account,fileId,legacy}=Object.assign({},store,next);
+  const record={base,rev,pending,lastSync,conflicts,account,fileId,legacy,serial:uid()};
+  try{
+    verifyLocal();
+    localStorage.setItem(LS+STATE,JSON.stringify(record));
+  }catch(e){
+    storageProblem=corrupt?storageProblem:e.message?.startsWith('Anderes')?e.message:'Lokales Speichern fehlgeschlagen. Eingabe sichern, Speicherplatz prüfen und erneut versuchen.';
+    store.status='err';store.error=storageProblem;
+    renderStatus();toast(storageProblem);throw Error(storageProblem);
+  }
+  if(!diskVersion)['base','rev','pending','lastSync'].forEach(lsDel);
+  diskVersion=record.serial;storageProblem='';
+  Object.assign(store,record);
+}
+function prepareOp(op,d){
+  op.ts=op.ts||Date.now();op.who=op.who||me();op.oid=op.oid||uid();
+  if(op.t==='dropCand'&&op.drop==null)op.drop=!d.trips[op.trip]?.stations.find(s=>s.id===op.s)?.candidates?.find(c=>c.id===op.c)?.dropped;
+  if(!Object.hasOwn(op,'guard')){
+    op.guard=stable(guardFor(d,op));
+    const t=d.trips[op.trip];
+    op.label=[t?.name,t&&findSt(t,op.s)?.name].filter(Boolean).join(' · ');
+  }
+  return op;
+}
+function commit(op){
+  const prepared=prepareOp(clone(op),view);
+  if(prepared.trip&&!view.trips[prepared.trip]){
+    persist({conflicts:store.conflicts.concat({op:prepared,reason:'Reise inzwischen gelöscht'})});
+    render();return;
+  }
+  const test=clone(view);const issue=applyOp(test,clone(prepared));
+  if(issue)throw Error(issue)
+  persist({pending:store.pending.concat(prepared)});
+  view=test;render();scheduleSync();
+}
+function applied(d,op){return !!op.oid&&d.appliedOps?.includes(op.oid)}
+// Nur fachlich betroffene Felder vergleichen. Abgeleitete Noten sind kein Schreibkonflikt.
+function stable(v){
+  if(v===undefined)return null;
+  if(Array.isArray(v))return v.map(stable);
+  if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).filter(k=>k!=='_sc'&&v[k]!==undefined).sort().map(k=>[k,stable(v[k])]));
+  return v;
+}
+const equal=(a,b)=>JSON.stringify(stable(a))===JSON.stringify(stable(b));
+function fingerprint(x){
+  const str=JSON.stringify(stable(x));let a=2166136261,b=5381;
+  for(let i=0;i<str.length;i++){a=Math.imul(a^str.charCodeAt(i),16777619);b=Math.imul(b,33)^str.charCodeAt(i)}
+  return [str.length,a,b].join('.');
+}
+function guardFor(d,o){
+  const T=d.trips[o.trip],s=T&&findSt(T,o.s),r=T?.reviews.find(x=>x.id===o.r);
+  const c=s?.candidates?.find(x=>x.id===o.c);
+  const patch=x=>Object.fromEntries(Object.keys(o.patch).map(k=>[k,x[k]??null]));
+  const locked=s&&[s.chosen||null,s.status||'offen',s.ort||'offen'];
+  switch(o.t){
+    case 'addTrip':return !!d.trips[o.id];
+    case 'setWeight':case 'resetWeight':return (o.trip?T:d.profile)?.weights?.[o.key]??null;
+    case 'setCritOff':return !!d.profile.criteria.find(x=>x.k===o.key)?.off;
+    case 'setInfo':return fingerprint(d.profile.info);
+    case 'setCrit':return T?.crit?.[o.key]??null;
+    case 'setTrip':return T?patch(T):null;
+    case 'delTrip':return fingerprint(T);
+    case 'delInbox':return T?.inbox.find(x=>x.id===o.id)||null;
+    case 'addInbox':return o.item.re?T?.reviews.some(x=>x.id===o.item.re&&!x.done):!!T;
+    case 'vote':return r?[reviewState(T,r),r.votes?.[o.who]||null]:null;
+    case 'decide':return r?[reviewState(T,r),r.votes||{},fingerprint(r.options),AiReviews.basis(d,T)]:null;
+    case 'rcomment':return r?[r.id,r.done||null]:null;
+    case 'comment':return c?[s.id,c.name,!!c.dropped]:null;
+    case 'clarified':return c?[c.name,c.clarify?.includes(o.item)||false]:null;
+    case 'setStation':return s?[locked,patch(s),o.patch.chosen?fingerprint(s.candidates?.find(x=>x.id===o.patch.chosen)):null]:null;
+    case 'delStation':return fingerprint(s);
+    case 'dropCand':return c?[locked,fingerprint(c)]:null;
+    case 'stationPlacement':return s?[locked,T.stations.map(x=>x.id),stationCoords(s,chosenOf(s))]:null;
+    case 'moveStation':return s?[locked,T.stations.map(x=>x.id)]:null;
+    case 'restore':return T?[AiReviews.basis(d,T),fingerprint(T.history.find(h=>h.id===o.h)),fingerprint(T.reviews.map(x=>x.done))]:null;
+    default:return null;
+  }
+}
+function replay(d,op,conflicts){
+  if(applied(d,op))return false;
+  const T=d.trips[op.trip];
+  function hold(reason){
+    conflicts.push({op,reason});return false;
+  }
+  if(op.t==='repairInitialPlan'&&!needsInitialPlan(T))return false;
+  if(op.trip&&!T)return hold('Reise auf dem anderen Gerät gelöscht');
+  if(op.t==='aiImport'){
+    try{if(AiReviews.apply(d,op.package)!=='applied')return false}
+    catch{return hold('Bewertung passt nicht mehr zur Planung')}
+  }else{
+    if(op.uncertain)return hold('Ältere Änderung ohne sicheren Vergleichsstand');
+    if(op.t==='setTrip'&&T){
+      const changed={},expected={};
+      for(const [k,v] of Object.entries(op.patch)){
+        if(equal(T[k],v))continue;
+        if(!equal(op.guard[k],T[k])){changed[k]=v;expected[k]=op.guard[k]}
+      }
+      if(Object.keys(changed).length){
+        const clean=Object.fromEntries(Object.entries(op.patch).filter(([k])=>!(k in changed)));
+        if(!Object.keys(clean).length)return hold('Dieselben Reisedaten wurden geändert');
+        const issue=applyOp(d,{...op,patch:clean});
+        if(issue)return hold(issue);
+        conflicts.push({op:{...op,oid:op.oid+'-rest',patch:changed,guard:expected},reason:'Nur diese Felder stehen im Konflikt'});
+        return true;
+      }
+    }
+    if(op.t!=='setTrip'&&!equal(op.guard,guardFor(d,op)))return hold('Derselbe Eintrag wurde inzwischen geändert');
+    const before=fingerprint(d);
+    const issue=applyOp(d,clone(op));if(issue)return hold(issue);
+    if(before===fingerprint(d)){
+      if(['decide','moveStation','comment','rcomment','vote','delStation','restore','stationPlacement'].includes(op.t))
+        return hold('Änderung konnte nicht sicher angewandt werden');
+      return false;
+    }
+  }
+  d.appliedOps=[...(d.appliedOps||[]),op.oid].slice(-512);
+  return true;
+}
+const changeNames={addInbox:'Idee',delInbox:'Eingang löschen',comment:'Platzkommentar',rcomment:'Rückfrage',setTrip:'Reisedaten',delTrip:'Reise löschen',delStation:'Station löschen',setStation:'Station ändern',moveStation:'Reihenfolge',stationPlacement:'Kartenlage',dropCand:'Platzauswahl',decide:'Entscheidung',restore:'Wiederherstellung',vote:'Vorschlag',setWeight:'Gewicht',resetWeight:'Gewicht zurücksetzen',setCrit:'Kriterium',setCritOff:'Profilkriterium',aiImport:'KI-Import',clarified:'Klärung'};
+function conflictHtml({op:o,reason}){
+  const t=store.base.trips[o.trip],s=t&&findSt(t,o.s),r=t?.reviews.find(x=>x.id===o.r);
+  const fields={name:'Name',period:'Zeitraum',notes:'Notizen',start:'Start',nights:'Nächte',status:'Platzstatus',chosen:'Platz',ort:'Ort'};
+  const show=(k,x)=>k==='chosen'?s?.candidates?.find(c=>c.id===x)?.name||x:x;
+  const lines=Object.keys(o.patch||{}).map(k=>(fields[k]||k)+' · Dropbox: '+(show(k,(s||t)?.[k])??'–')+' · lokal: '+(show(k,o.patch[k])??'–'));
+  const detail=o.item?.text||o.item||o.k||(o.key?o.key+' → '+(o.val??o.on??(o.off!=null?!o.off:'Standard')):o.label||'');
+  if(o.key)lines.push('Dropbox: '+(guardFor(store.base,o)??'Standard')+' · lokal: '+detail);
+  const canRetry=(!o.trip||!!t)&&(!o.s||s)&&['setStation','setTrip','addInbox','comment','rcomment','setWeight','resetWeight','setCritOff','setCrit'].includes(o.t)&&!o.item?.re&&(!o.c||s?.candidates?.some(c=>c.id===o.c))&&(!o.r||r&&!r.done)&&(!s||s.status!=='fest'&&s.ort!=='ok');
+  return '<div class="card pad stack" style="overflow-wrap:anywhere"><b>'+esc(changeNames[o.t]||o.t)+' · '+esc(o.label||t?.name||'Profil')+'</b><div>'+esc(reason)+'</div><div>'+esc(lines.join(' · ')||('Lokal: '+detail))+'</div>'+
+    (r?.done?'<div>Bereits entschieden: '+esc(r.done.k)+'</div>':'')+
+    '<details><summary>Beide Stände im Detail</summary><pre style="white-space:pre-wrap">'+esc(JSON.stringify({lokal:o,Dropbox:s||r||t||(!o.trip?store.base.profile:null)},null,2))+'</pre></details>'+
+    (canRetry?'<button class="secondary" data-act="retryConflict" data-id="'+esc(o.oid)+'">Lokale Eingabe erneut anwenden</button>':'')+
+    '<button class="secondary" data-act="keepRemote" data-id="'+esc(o.oid)+'">Dropbox behalten und lokale Änderung verwerfen</button></div>';
+}
+function resolveConflict(id,retry){
+  if(syncing||store.pending.length)return toast('Bitte erst laufenden Abgleich abschließen.');
+  const item=store.conflicts.find(x=>x.op.oid===id);if(!item)return;
+  if(!confirm(retry?'Lokale Eingabe auf den angezeigten Stand anwenden?':'Nur diese lokale Änderung endgültig verwerfen?'))return;
+  const conflicts=store.conflicts.filter(x=>x!==item);
+  if(retry){
+    const op=clone(item.op);delete op.guard;delete op.uncertain;delete op.oid;op.ts=Date.now();
+    prepareOp(op,view);
+    const trial=clone(view);const issue=applyOp(trial,clone(op));if(issue)return toast(issue);
+    if(equal(trial,view))return toast('Nicht mehr anwendbar. Bitte Sicherung verwenden.');
+    persist({conflicts,pending:[op]});
+  }else persist({conflicts});
+  view=computeView();render();sync(true);
+}
+view=ensure(clone(store.base));
 const auth = { refresh: lsGet('refresh', null), access: null, exp: 0 };
 const connected = () => !!auth.refresh;
 const redirectUri = () => location.origin + location.pathname;
@@ -394,7 +709,7 @@ const isStandalone = () => window.navigator.standalone === true || matchMedia('(
 function b64url(buf) { return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 async function pkce() { const verifier = b64url(crypto.getRandomValues(new Uint8Array(48))); const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))); return { verifier, challenge }; }
 let prepared = null;
-function preparePkce() { prepared = null; pkce().then(x => { prepared = x; if (!connected() || route().v === 'settings') render(); }).catch(err => toast('Anmeldung nicht möglich: ' + err.message)); }
+function preparePkce() { prepared = null; pkce().then(x => { prepared = x; if ((!connected() || route().v === 'settings')&&!editingInput()) render(); }).catch(err => toast('Anmeldung nicht möglich: ' + err.message)); }
 preparePkce();
 function loginHref(withRedirect) {
   if (!prepared) return '';
@@ -417,18 +732,34 @@ async function finishLogin(code) {
   const params = { grant_type: 'authorization_code', code: code.trim(), code_verifier: verifier };
   if (lsGet('withRedirect', false)) params.redirect_uri = redirectUri();
   const j = await tokenRequest(params);
+  if(!j.refresh_token||!j.account_id)throw Error('Dropbox-Konto konnte nicht bestätigt werden.');
+  if(store.account&&store.account!==j.account_id)throw Error('Bitte das bisherige Dropbox-Konto verwenden.');
+  if(!store.account&&(store.fileId||store.legacy||store.rev||store.pending.length)){
+    const r=await fetch('https://content.dropboxapi.com/2/files/download',{method:'POST',signal:dbxSignal(),headers:{Authorization:'Bearer '+j.access_token,'Dropbox-API-Arg':dbxArg({path:DATA_PATH})}});
+    const meta=JSON.parse(r.headers.get('Dropbox-API-Result')||'null');
+    if(!r.ok||(store.fileId?meta?.id!==store.fileId:!store.rev||meta?.rev!==store.rev))throw Error('Kontozuordnung der alten Daten unklar. Lokale Sicherung behalten und Konto prüfen.');
+  }
+  persist({account:j.account_id});
   auth.refresh = j.refresh_token; auth.access = j.access_token; auth.exp = Date.now() + (j.expires_in - 60) * 1000;
-  lsSet('refresh', auth.refresh); lsDel('verifier'); lsDel('withRedirect');
+  lsSet('refresh', auth.refresh);
+  if(lsGet('refresh')!==auth.refresh){expireSession();throw Error('Anmeldung konnte lokal nicht gesichert werden. Speicherplatz prüfen.')}
+  lsDel('verifier'); lsDel('withRedirect');
 }
-function logout() {
-  auth.refresh = null; auth.access = null; lsDel('refresh'); store.status = 'off';
-  ['base', 'rev', 'pending', 'lastSync'].forEach(lsDel);
-  store.base = ensure(emptyDoc()); store.rev = null; store.pending = []; view = computeView(); render();
+function expireSession(){
+  auth.refresh=null;auth.access=null;lsDel('refresh');lsDel('womoApiToken');store.status='off';
+}
+function logout(){
+  if(syncing||apiBusy||uploading||importingReviews||store.pending.length||store.conflicts.length||storageProblem)
+    return toast('Abmeldung gesperrt. Bitte zuerst offene Änderungen sichern und abgleichen.');
+  if(!confirm('Von Dropbox abmelden und lokale Kopien, Entwürfe und API-Zugang auf diesem Gerät entfernen?'))return;
+  verifyLocal();expireSession();
+  Object.keys(localStorage).filter(k=>k.startsWith(LS)&&k!==LS+'migrated').forEach(k=>localStorage.removeItem(k));
+  location.reload();
 }
 async function accessToken() {
   if (auth.access && Date.now() < auth.exp) return auth.access;
   try { const j = await tokenRequest({ grant_type: 'refresh_token', refresh_token: auth.refresh }); auth.access = j.access_token; auth.exp = Date.now() + (j.expires_in - 60) * 1000; return auth.access; }
-  catch (e) { if (e.code === 'invalid_grant') { logout(); throw new Error('Dropbox-Anmeldung abgelaufen – bitte neu verbinden.'); } throw e; }
+  catch (e) { if (e.code === 'invalid_grant') { expireSession(); throw new Error('Dropbox-Anmeldung abgelaufen – bitte neu verbinden.'); } throw e; }
 }
 const dbxArg = o => JSON.stringify(o).replace(/[\u007f-￿]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4));
 async function dbxDownload(path = DATA_PATH) {
@@ -436,9 +767,9 @@ async function dbxDownload(path = DATA_PATH) {
   if (r.status === 409) { const t = await r.text(); if (t.includes('not_found')) return null; throw new Error('Dropbox: ' + t.slice(0, 120)); }
   if (!r.ok) throw new Error('Dropbox HTTP ' + r.status);
   const metaHdr = r.headers.get('Dropbox-API-Result'); const data = await r.json();
-  let rev = metaHdr ? JSON.parse(metaHdr).rev : null;
-  if (!rev) { const m = await fetch('https://api.dropboxapi.com/2/files/get_metadata', { signal: dbxSignal(), method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) }); if (m.ok) rev = (await m.json()).rev; }
-  return { data, rev };
+  const meta=metaHdr?JSON.parse(metaHdr):null;
+  if(!meta?.rev)throw Error('Dropbox-Revision fehlt. Erneut abrufen.');
+  return {data,rev:meta.rev,fileId:meta.id};
 }
 async function dbxListReviewFiles() {
   let data, files = [], first = true;
@@ -458,7 +789,7 @@ async function dbxListReviewFiles() {
 }
 let importingReviews = false;
 let reviewImportReport = lsGet('reviewImportReport', null);
-function editingInput(){return !!document.activeElement?.matches('input,textarea,select,[contenteditable="true"]');}
+function editingInput(){return !!document.querySelector('form[data-dirty]')||!!document.activeElement?.matches('input,textarea,select,[contenteditable="true"]');}
 function reviewReportHtml(){
   const r=reviewImportReport;
   if(importingReviews)return '<div class="tiny muted" role="status">KI-Bewertungen werden geprüft …</div>';
@@ -471,7 +802,7 @@ function reviewReportHtml(){
 async function importReviews(manual=true){
   if(importingReviews){if(manual)toast('KI-Prüfung läuft bereits …');return;}
   if(!connected()||!me()){if(manual)toast('Bitte zuerst mit Dropbox verbinden');return;}
-  if(!manual&&editingInput())return;
+  if(editingInput())return toast('Bitte zuerst die Eingabe abschließen.');
   importingReviews=true;
   let found=0,count=0,skipped=0,superseded=0,errors=[],fatal=false,deferred=false;
   try{
@@ -482,14 +813,14 @@ async function importReviews(manual=true){
     const files=await dbxListReviewFiles();found=files.length;
     for(const f of files){
       try{
-        if(!manual&&editingInput()){deferred=true;break;}
+        if(editingInput()){deferred=true;break;}
         const remote=await dbxDownload(f.path_lower||f.path_display||f.id);
         if(!remote){errors.push(f.name+': Datei nicht mehr verfügbar');continue;}
         const p=remote.data,trial=clone(view);
         const result=AiReviews.apply(trial,p);
         if(result==='duplicate'){skipped++;continue;}
         if(result==='superseded'){superseded++;continue;}
-        if(!manual&&editingInput()){deferred=true;break;}
+        if(editingInput()){deferred=true;break;}
         commit({t:'aiImport',trip:p.trip,package:p});
         await sync(true);
         if(store.pending.length&&store.status==='ok')await sync(true);
@@ -523,7 +854,7 @@ async function dbxUpload(doc, rev) {
     body: new Blob([JSON.stringify(doc, null, 1)], { type: 'application/octet-stream' }) });
   if (r.status === 409) return { conflict: true };
   if (!r.ok) throw new Error('Dropbox HTTP ' + r.status);
-  return { rev: (await r.json()).rev };
+  const meta=await r.json();return {rev:meta.rev,fileId:meta.id};
 }
 async function dbxPutFile(path, blob) {
   const r = await fetch('https://content.dropboxapi.com/2/files/upload', { signal: dbxSignal(), method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': dbxArg({ path, mode: 'add', autorename: true, mute: true }) }, body: blob });
@@ -531,41 +862,59 @@ async function dbxPutFile(path, blob) {
 }
 let syncTimer = null, syncing = null, syncAgain = false;
 function scheduleSync() { if (!connected()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => sync(), 900); }
-async function sync(manual) {
-  if (!connected()) { if (manual) toast('Noch nicht mit Dropbox verbunden'); return; }
-  if (syncing) { syncAgain = true; return syncing; }
-  store.status = 'busy'; renderStatus();
-  syncing = (async () => {
-    try {
-      for (let attempt = 0; attempt < 4; attempt++) {
-        const sent = store.pending.length;
-        if (!sent) {
-          const remote = await dbxDownload();
-          if (remote) { if (remote.rev !== store.rev) { store.base = ensure(remote.data); store.rev = remote.rev; } }
-          else { const up = await dbxUpload(computeView(), null); if (up.conflict) continue; store.base = computeView(); store.rev = up.rev; }
-          if(enqueueInitialPlanRepairs())continue;
-          break;
+async function sync(manual){
+  if(!connected()){if(manual)toast('Noch nicht mit Dropbox verbunden');return}
+  if(syncing){syncAgain=true;return syncing}
+  store.status='busy';renderStatus();
+  syncing=(async()=>{
+    await Promise.resolve();
+    try{
+      for(let attempt=0;attempt<4;attempt++){
+        verifyLocal();
+        const remote=await dbxDownload();
+        if(!remote&&(store.rev||store.fileId||store.legacy||Object.keys(store.base.trips).length))
+          throw Error('Bisherige Dropbox-Datei fehlt. Konto und Versionsverlauf prüfen. Keine Neuanlage.');
+        if(remote&&!remote.rev)throw Error('Dropbox-Revision fehlt. Erneut abrufen.');
+        if(store.fileId&&store.fileId!==remote?.fileId)throw Error('Andere Dropbox-Datei. Abgleich gestoppt.');
+        if(remote&&(!remote.data?.trips||Array.isArray(remote.data.trips)))throw Error('Ungültige Reisedatei. Letzter Stand bleibt erhalten.');
+        const base=checkedDoc(remote?clone(remote.data):emptyDoc());
+        let rev=remote?.rev||null,fileId=remote?.fileId||null;
+        const batch=store.pending.slice(),conflicts=store.conflicts.slice();
+        let write=!remote;
+        for(const op of batch)if(replay(base,op,conflicts))write=true;
+        if(me())for(const id of base.order){
+          if(needsInitialPlan(base.trips[id])){
+            applyOp(base,{t:'repairInitialPlan',trip:id,id,who:me(),ts:Date.now()});write=true;
+          }
         }
-        const up = await dbxUpload(computeView(), store.rev);
-        if (up.conflict) { const remote = await dbxDownload(); if (remote) { store.base = ensure(remote.data); store.rev = remote.rev; } else store.rev = null; continue; }
-        store.base = clone(store.base); store.pending.slice(0, sent).forEach(op => applyOp(store.base, op));
-        store.pending = store.pending.slice(sent); store.rev = up.rev;
-        if (!store.pending.length && !enqueueInitialPlanRepairs()) break;
+        if(write){
+          verifyLocal();
+          const up=await dbxUpload(base,rev);
+          if(up.conflict)continue;
+          if(!up.rev)throw Error('Dropbox hat die Speicherung nicht bestätigt.');
+          rev=up.rev;fileId=up.fileId||fileId;
+        }
+        persist({base,rev,fileId,legacy:false,pending:store.pending.slice(batch.length),conflicts,lastSync:Date.now()});
+        store.status=conflicts.length?'conflict':'ok';store.error='';
+        if(store.pending.length)syncAgain=true;
+        return;
       }
-      store.lastSync = Date.now(); store.status = 'ok'; store.error = '';
-    } catch (e) {
-      store.status = navigator.onLine === false ? 'offline' : 'err'; store.error = dbxError(e);
-      if (manual) toast(store.status === 'offline' ? 'Offline – Änderungen bleiben gespeichert' : store.error);
-    } finally {
-      persist(); view = computeView(); syncing = null;
-      const keep = document.activeElement && document.activeElement.matches('input,textarea');
-      if (!keep) render(); else renderStatus();
-      if (syncAgain) { syncAgain = false; scheduleSync(); }
+      throw Error('Vier Abgleichkonflikte. Änderungen bleiben vorgemerkt. Bitte erneut abgleichen.');
+    }catch(e){
+      store.status=navigator.onLine===false?'offline':'err';store.error=dbxError(e);
+      if(manual)toast(store.error);
+    }finally{
+      view=computeView();syncing=null;
+      if(!editingInput())render();else renderStatus();
+      if(syncAgain){syncAgain=false;scheduleSync()}
     }
   })();
   return syncing;
 }
+
 function statusInfo() {
+  if(store.conflicts.length)return {cls:"err",text:"Konflikt – bitte entscheiden"};
+  if(storageProblem)return {cls:'err',text:storageProblem};
   if (!connected()) return { cls: '', text: 'Nicht mit Dropbox verbunden' };
   if (store.status === 'busy') return { cls: 'busy', text: 'Wird abgeglichen …' };
   if (store.status === 'offline') return { cls: 'busy', text: 'Offline – Änderungen werden später gespeichert' };
@@ -573,7 +922,15 @@ function statusInfo() {
   if (store.pending.length) return { cls: 'busy', text: 'Änderungen noch nicht gespeichert' };
   return { cls: 'ok', text: 'Dropbox synchron' + (store.lastSync ? ' · ' + fmtTime(store.lastSync) : '') };
 }
-function renderStatus() { document.querySelectorAll('[data-status]').forEach(el => { const s = statusInfo(); el.innerHTML = `<span class="dot ${s.cls}"></span>${esc(s.text)}`; }); }
+function renderStatus() {
+  const box=document.querySelector('#syncNotice');
+  if(box){
+    const trouble=storageProblem||store.error||(!connected()&&store.pending.length?'Offene Änderungen gesichert. Erneut anmelden.':'');
+    box.innerHTML=trouble?'<div class="card pad" role="alert">'+esc(trouble)+' <button class="secondary" data-act="rescue">Lokale Sicherung</button></div>':'';
+    if(!connected()&&editingInput()&&store.error)box.innerHTML+='<button class="secondary" data-act="reconnect">Nach Sicherung der Eingabe erneut anmelden</button>';
+    if(connected()&&store.conflicts.length)box.innerHTML+='<div class="card pad stack"><b>Abgleich erfordert eine Entscheidung</b><div>Dropbox wurde für diese Änderungen nicht überschrieben. Die lokalen Eingaben bleiben bis zur Klärung erhalten. Bei geschützten Änderungen bitte zuerst sichern und neu prüfen.</div><button class="secondary" data-act="rescue">Beide Stände sichern</button>'+store.conflicts.map(conflictHtml).join('')+'</div>';
+  }
+   document.querySelectorAll('[data-status]').forEach(el => { const s = statusInfo(); el.innerHTML = `<span class="dot ${s.cls}"></span>${esc(s.text)}`; }); }
 
 /* ---------- Navigation ---------- */
 function route() {
@@ -754,6 +1111,7 @@ async function apiImportDraft(id,d){
 async function apiRun(id,retry=false){
   if(apiBusy||importingReviews)return toast('KI-Abgleich läuft bereits');
   if(!connected()||!me())return toast('Bitte zuerst Dropbox verbinden');
+  if(document.querySelector('form[data-dirty]'))return toast('Bitte zuerst die Eingabe abschließen.');
   const existing=apiDraft(id);
   if(!retry&&existing)return toast('Gespeichertes Ergebnis prüfen oder verwerfen – keine neue Anfrage');
   const token=apiToken();if(!retry&&!token){location.hash='#/einstellungen';return toast('Bitte den WoMo-Zugang einrichten');}
@@ -905,7 +1263,7 @@ function vReview(id, rid) {
     ${(R.sources || []).length ? `<div class="tiny muted">Quellen: ${R.sources.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join(' · ')}</div>` : ''}
     <div class="comments">${comments}<form data-act="rcomment" data-r="${R.id}" class="row"><label class="vh" for="rc">Rückfrage</label><input id="rc" placeholder="Rückfrage an KI-Assistent …"><button class="secondary" style="min-height:40px">Senden</button></form></div>
     ${state==='open'? `<form class="card pad stack" data-act="apiClarify" data-r="${esc(R.id)}"><label class="field">Antwort / Ergänzung zur Bewertung<textarea rows="2" placeholder="Offene Fragen beantworten oder neue Angaben ergänzen …"></textarea></label><button class="secondary">Zur erneuten Bewertung ablegen</button><div class="tiny muted">Danach per API oder wie bisher bewerten lassen. Noch keine Kosten und keine Routenänderung.</div></form>`:''}
-    ${R.done ? `<div class="card pad small">${esc(R.done.k)} übernommen von ${esc(PEOPLE[R.done.who] || '?')} · ${fmtWhen(R.done.ts)}</div>` : state==='open' && opts && selOf(R) !== '_gv' ? `<div class="row" style="justify-content:flex-end">${decideBtn(id, R)}</div>` : ''}
+    ${R.done ? `<div class="card pad small">${esc(R.done.k)} ${R.done.reversed?'durch Rücknahme aufgehoben':R.done.checkRoute?'historisch · Route prüfen':'übernommen'} von ${esc(PEOPLE[R.done.who] || '?')} · ${fmtWhen(R.done.ts)}</div>` : state==='open' && opts && selOf(R) !== '_gv' ? `<div class="row" style="justify-content:flex-end">${decideBtn(id, R)}</div>` : ''}
   </main>${tabs(id, 'bewertung')}</div>`;
 }
 let routeMode = lsGet('routeMode', 'aus'), mapBig = false, reorderTrip=null;
@@ -924,14 +1282,14 @@ function routeReorderHtml(id,T){
 }
 function vRoute(id) {
   const T = view.trips[id], ti = tourInfo(view, T);
-  const chips = [T.start && ti.n ? `${dShort(T.start)} – ${dShort(ti.end)}` : (T.period || (T.start ? 'ab ' + dShort(T.start) : '')), ti.n ? `${ti.n} Nächte · ${T.stations.length} Orte` : '', ti.km ? `${ti.pendingLegs?'Teilstrecke':'ca.'} ${Math.round(ti.km).toLocaleString('de-DE')} km · ${Math.round(ti.h)} h` : '', ti.cost ? `${T.stations.some(s=>!Number.isFinite((chosenOf(s)||bestCands(view,T,s)[0])?.price))?'Übernachtung (Teilwert)':'Übernachtung ca.'} ${eur(ti.cost)}` : '', ti.toll ? `${ti.pendingLegs?'Maut (Teilwert)':'Maut ca.'} ${eur(ti.toll)}` : ''].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
+  const chips = [T.start && ti.n ? `${dShort(T.start)} – ${dShort(ti.end)}` : (T.period || (T.start ? 'ab ' + dShort(T.start) : '')), ti.n ? `${ti.n} Nächte · ${T.stations.length} Orte` : '', ti.km ? `${ti.pendingLegs?'Teilstrecke':'ca.'} ${Math.round(ti.km).toLocaleString('de-DE')} km · ${Math.round(ti.h)} h` : '', ti.cost ? `${T.stations.some(s=>!Number.isFinite((routeCandidate(view,T,s))?.price))?'Übernachtung (Teilwert)':'Übernachtung ca.'} ${eur(ti.cost)}` : '', ti.toll ? `${ti.pendingLegs||ti.unknownToll?'Maut (Teilwert)':'Maut ca.'} ${eur(ti.toll)}` : ''].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
   const reason = (ti.strong.length || ti.weak.length || ti.warn) ? `<div class="tiny" style="color:#45443F">${ti.strong.length ? 'Stark: ' + esc(ti.strong.join(', ')) : ''}${ti.strong.length && (ti.weak.length || ti.warn) ? ' · ' : ''}${ti.weak.length || ti.warn ? 'Schwach: ' + esc([...ti.weak, ti.warn ? `${ti.warn} lange Etappe${ti.warn > 1 ? 'n' : ''}` : ''].filter(Boolean).join(', ')) : ''}</div>` : '';
   const compact = routeMode === 'kompakt';
   const rows = T.stations.map(S => {
-    const C = chosenOf(S); const d = ti.dates[S.id]; const st = S.status || 'offen';
-    const leg = S.legIn ? `<div class="leg"><div class="rail"><i></i></div><div class="t ${S.legIn.warn ? 'warn' : ''}">${S.legIn.warn ? '⚠ ' : ''}${S.legIn.km ? '~' + S.legIn.km + ' km' : ''}${S.legIn.h ? ' · ' + hrs(S.legIn.h) : ''}${S.legIn.note ? ' · ' + esc(S.legIn.note) : ''}</div></div>` : '';
+    const C = eligible(chosenOf(S))?chosenOf(S):null; const d = ti.dates[S.id]; const st = S.status || 'offen';
+    const leg = S.legIn ? `<div class="leg"><div class="rail"><i></i></div><div class="t ${S.legIn.warn ? 'warn' : ''}">${S.legIn.warn ? '⚠ ' : ''}${!legNeedsWork(S.legIn)&&S.legIn.km ? '~' + S.legIn.km + ' km' : ''}${!legNeedsWork(S.legIn)&&S.legIn.h ? ' · ' + hrs(S.legIn.h) : ''}${S.legIn.note ? ' · ' + esc(S.legIn.note) : ''}</div></div>` : '';
     const nCand = (S.candidates || []).filter(c => !c.dropped).length;
-    const best = !C && nCand ? bestCands(view, T, S).find(c => !c.hardFail) : null;
+    const best = !C && nCand ? routeCandidate(view,T,S) : null;
     const shown = C || best; const open = shown && (shown.clarify || []).length ? ' · ⚠ zu klären' : '';
     const place = (C ? '⛺ ' + C.name : best ? `⛺ ${best.name} (Vorschlag${nCand > 1 ? ', ' + nCand + ' Plätze' : ''})` : 'Campingplatz noch offen') + open;
     const ort = S.ort || 'offen';
@@ -945,16 +1303,19 @@ function vRoute(id) {
       ${tags ? `<div class="row" style="gap:5px;flex-wrap:wrap">${tags}</div>` : ''}</a></div>`;
   }).join('');
   const H = homeOf(view, T);
-  const legHtml = L => L ? `<div class="leg"><div class="rail"><i></i></div><div class="t ${L.warn ? 'warn' : ''}">${L.warn ? '⚠ ' : ''}${L.km ? '~' + L.km + ' km' : ''}${L.h ? ' · ' + hrs(L.h) : ''}${L.note ? ' · ' + esc(L.note) : ''}</div></div>` : '';
+  const legHtml = L => L ? `<div class="leg"><div class="rail"><i></i></div><div class="t ${L.warn ? 'warn' : ''}">${L.warn ? '⚠ ' : ''}${!legNeedsWork(L)&&L.km ? '~' + L.km + ' km' : ''}${!legNeedsWork(L)&&L.h ? ' · ' + hrs(L.h) : ''}${L.note ? ' · ' + esc(L.note) : ''}</div></div>` : '';
   const homeRow = (lbl, d) => `<div class="stop"><div class="rail"><i class="fest"></i></div><div class="card"><div class="between"><span class="b">${lbl}: ${esc(H.name || 'Zuhause')}</span>${I.van ? `<span class="muted" style="display:inline-flex;width:18px;height:18px">${I.van}</span>` : ''}</div><div class="small muted">${d ? dShort(d) + ' · ' : ''}${esc(H.address || '')}</div></div></div>`;
   const allRows = H && T.stations.length ? homeRow('Start', T.start) + rows + (compact ? '' : legHtml(T.homeLeg)) + homeRow('Ende', T.start ? ti.end : null) : rows;
   return `<div class="screen">${topHdr('#/', 'Reisen', 'Route', '', `<a class="toplink" href="#/r/${id}/verlauf">Verlauf ↺</a>`).replace('</h1>', `</h1>`)}
   <main class="content">
     <div class="between" style="align-items:flex-end"><span class="b">${esc(T.name)}</span>${ti.note != null ? `<span class="small muted">Tour-Note <b style="color:var(--accent);font-size:18px">${num1(ti.note)}</b></span>` : ''}</div>
+    ${T.stations.some(excluded)?'<div class="card pad" role="alert">Keine Tour-Note · ausgeschlossenen oder ungültigen Platz prüfen.</div>':''}
     ${reason}
     <div class="chips">${chips}</div>
+    ${ti.unknownToll?'<div class="tiny muted">Maut für '+ti.unknownToll+' Etappe(n) unbekannt.</div>':''}
+    ${ti.partialScore?'<div class="tiny muted">Bewertung unvollständig · Angaben zu aktiven Kriterien fehlen.</div>':''}
     ${ti.pendingLegs?'<div class="tiny muted">⚠ '+ti.pendingLegs+' Etappe(n) neu zu berechnen. Kilometer, Fahrzeit und Maut sind noch unvollständig.'+(T.stations.length&&legNeedsWork(T.homeLeg)?' Rückfahrt offen.':'')+'</div>':''}
-    ${T.stations.some(S=>!stationCoords(S,chosenOf(S)||bestCands(view,T,S)[0]))?'<div class="tiny muted">⚠ Kartenlage fehlt für: '+esc(T.stations.filter(S=>!stationCoords(S,chosenOf(S)||bestCands(view,T,S)[0])).map(S=>S.name).join(', '))+'. In der Station unter Position und Kartenlage ergänzen.</div>':''}
+    ${T.stations.some(S=>!stationCoords(S,routeCandidate(view,T,S)))?'<div class="tiny muted">⚠ Kartenlage fehlt für: '+esc(T.stations.filter(S=>!stationCoords(S,routeCandidate(view,T,S))).map(S=>S.name).join(', '))+'. In der Station unter Position und Kartenlage ergänzen.</div>':''}
     <div id="map" class="${mapBig ? 'big' : ''}"></div>
     <div class="between"><div class="seg" style="flex:1"><button class="${compact ? 'on' : ''}" data-act="mode" data-m="kompakt">Kompakt</button><button class="${compact ? '' : 'on'}" data-act="mode" data-m="aus">Ausführlich</button></div><button class="secondary round" data-act="mapBig" style="margin-left:8px">${mapBig ? 'Karte klein' : 'Karte groß'}</button></div>
     <div class="tiny muted"><b style="color:var(--accent)">${ti.count.fest}</b> fest · <b>${ti.count.fav}</b> Favorit · <b>${ti.count.offen}</b> offen${ti.warn ? ` · ⚠ ${ti.warn} Hinweis${ti.warn > 1 ? 'e' : ''}` : ''}</div>
@@ -995,9 +1356,10 @@ function vStation(id, sid) {
       ${C.summary ? `<div class="small">${esc(C.summary)}</div>` : ''}
       ${shown.length ? `<div class="bars">${shown.map(k => bar2(critLabel(view, k), W[k], C.scores[k])).join('')}${keys.length > 6 ? `<button class="toplink small" data-act="allCrit" data-c="${C.id}" style="padding:0;min-height:32px">${showAll[C.id] ? 'Weniger anzeigen' : `Alle ${keys.length} Kriterien anzeigen`}</button>` : ''}</div>` : ''}
       ${(C.links || []).length ? `<div class="small">${C.links.map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title)}</a>`).join(' · ')}</div>` : ''}
-      ${C.lat && C.lon ? `<button class="secondary" data-act="satMap" data-c="${C.id}" style="min-height:40px">${satOpen[C.id] ? 'Satellitenkarte schließen' : '🛰 Satellitenkarte'}</button>${satOpen[C.id] ? `<div class="satmap" id="sat-${C.id}" data-lat="${C.lat}" data-lon="${C.lon}"></div><div class="between tiny"><span class="muted">Luftbild © Esri, Maxar</span><a href="https://maps.apple.com/?ll=${C.lat},${C.lon}&q=${encodeURIComponent(C.name)}&t=k&z=17" target="_blank" rel="noopener">In Apple Karten öffnen</a></div>` : ''}` : ''}
+      ${validCoords([C.lat,C.lon]) ? `<button class="secondary" data-act="satMap" data-c="${C.id}" style="min-height:40px">${satOpen[C.id] ? 'Satellitenkarte schließen' : '🛰 Satellitenkarte'}</button>${satOpen[C.id] ? `<div class="satmap" id="sat-${C.id}" data-lat="${C.lat}" data-lon="${C.lon}"></div><div class="between tiny"><span class="muted">Luftbild © Esri, Maxar</span><a href="https://maps.apple.com/?ll=${C.lat},${C.lon}&q=${encodeURIComponent(C.name)}&t=k&z=17" target="_blank" rel="noopener">In Apple Karten öffnen</a></div>` : ''}` : ''}
       <div class="comments">${comments}<form class="row" data-act="comment" data-c="${C.id}"><label class="vh" for="cm-${C.id}">Kommentar</label><input id="cm-${C.id}" placeholder="Frage oder Kommentar …"><button class="secondary" style="min-height:40px">Senden</button></form></div>
-      <div class="btn3"><button class="danger" data-act="drop" data-c="${C.id}">Verwerfen</button><button class="fav ${isCh && S.status === 'fav' ? 'on' : ''}" data-act="pick" data-c="${C.id}" data-st="fav">★ Favorit</button><button class="${isCh && S.status === 'fest' ? 'on' : ''}" data-act="pick" data-c="${C.id}" data-st="fest">Fest</button></div>
+      ${C.hardFail?'<div role="alert">Ausgeschlossen · nicht wählbar</div>':''}
+      <div class="btn3"><button class="danger" data-act="drop"  data-c="${C.id}">Verwerfen</button><button class="fav ${isCh && S.status === 'fav' ? 'on' : ''}" data-act="pick" data-c="${C.id}" data-st="fav" ${C.hardFail?"disabled":""}>★ Favorit</button><button class="${isCh && S.status === 'fest' ? 'on' : ''}" data-act="pick" data-c="${C.id}" data-st="fest" ${C.hardFail&&!(isCh&&S.status==="fest")?"disabled":""}>${isCh&&S.status==="fest"?"Fest lösen":"Fest"}</button></div>
     </div>`;
   };
   return `<div class="screen">${topHdr(`#/r/${id}/route`, 'Route', S.name, `${d ? (S.nights > 1 ? dShort(d.from) + '–' + dShort(d.to) : dShort(d.from)) + ' · ' : ''}${S.nights} ${S.nights === 1 ? 'Nacht' : 'Nächte'} · ${cands.length} Kandidat${cands.length === 1 ? '' : 'en'}`)}
@@ -1010,7 +1372,7 @@ function vStation(id, sid) {
     ${routeDataGaps(view,T,S).length?`<div class="card pad stack"><b>Offene Angaben für den KI-Assistenten</b>${routeGapsHtml(view,T,S)}</div>`:''}
     ${stationPlacementHtml(T,S)}
     ${S.note ? `<div class="card pad small" style="white-space:pre-wrap">${esc(S.note)}</div>` : ''}
-    ${cands.map((c, i) => ccard(c, i === 0)).join('') || '<div class="card empty">Noch keine Kandidaten.</div>'}
+    ${cands.map((c, i) => ccard(c, eligible(c)&&routeCandidate(view,T,S)?.id===c.id)).join('') || '<div class="card empty">Noch keine Kandidaten.</div>'}
     <div class="card pad between"><span>Nächte</span><span class="stepper"><button data-act="nights" data-d="-1" aria-label="weniger">−</button><b style="font-size:18px">${S.nights}</b><button data-act="nights" data-d="1" aria-label="mehr">+</button></span></div>
     ${dropped.length ? `<div class="tiny muted">Verworfen: ${dropped.map(c => `<button class="toplink tiny" data-act="drop" data-c="${c.id}" style="min-height:28px;padding:0 2px">${esc(c.name)} ↺</button>`).join(' ')}</div>` : ''}
     <div class="tiny muted" style="text-align:center">Nächte und Termine werden sofort angepasst. Geänderte Fahretappen werden zur Neuberechnung markiert.</div>
@@ -1021,8 +1383,9 @@ function vVerlauf(id) {
   const rows = T.history.map((H, i) => `<div class="card pad stack" style="gap:6px"><div class="between"><div><div class="b">${esc(H.title)}</div><div class="tiny muted">${fmtWhen(H.ts)} · ${esc(PEOPLE[H.who] || '?')}</div></div>
     ${i === 0 ? '<span class="pill p-ok">aktueller Stand</span>' : `<button class="secondary round danger" data-act="restore" data-h="${H.id}">Zurück auf hier</button>`}</div>
     ${(H.lines || []).length ? `<ul style="margin:0;padding-left:18px;font-size:13px;color:#45443F">${H.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}</div>`).join('');
-  return `<div class="screen">${topHdr(`#/r/${id}/route`, 'Route', 'Verlauf', 'Jede Änderung an der Route ist gespeichert und lässt sich zurücknehmen')}
-  <main class="content">${rows || '<div class="card empty">Noch keine Änderungen.</div>'}
+  return `<div class="screen">${topHdr(`#/r/${id}/route`, 'Route', 'Verlauf', 'Letzte 60 Stände · feste Plätze bleiben geschützt')}
+  <main class="content">${(T.archivedComments||[]).map(x=>'<div class="card pad">Archiv · '+esc(x.station)+' · '+esc(x.place)+'<br>'+x.comments.map(c=>esc(c.text)).join('<br>')+'</div>').join('')}
+  ${rows || '<div class="card empty">Noch keine Änderungen.</div>'}
   <div class="tiny muted" style="text-align:center">„Zurück auf hier“ stellt die Route so wieder her, wie sie nach diesem Schritt war. Der Verlauf selbst bleibt erhalten.</div></main>${tabs(id, 'route')}</div>`;
 }
 function vTripsEdit() {
@@ -1121,7 +1484,7 @@ function loadLeaflet() {
 }
 async function drawMap(id) {
   const el = $('#map'); if (!el) return;
-  const T = view.trips[id],all=T.stations.map(S=>({p:stationCoords(S,chosenOf(S)||bestCands(view,T,S)[0]),S})),pts=all.filter(x=>x.p);
+  const T = view.trips[id],all=T.stations.map(S=>({p:stationCoords(S,routeCandidate(view,T,S)),S})),pts=all.filter(x=>x.p);
   const H=homeOf(view,T),hp=H&&validCoords([H.lat,H.lon])?[H.lat,H.lon]:null;
   const ordered=[...(hp?[hp]:[]),...all.map(x=>x.p),...(hp?[hp]:[])],line=ordered.filter(Boolean),segments=[];
   let segment=[];for(const p of ordered){if(p)segment.push(p);else{if(segment.length>1)segments.push(segment);segment=[];}}if(segment.length>1)segments.push(segment);
@@ -1134,7 +1497,7 @@ async function drawMap(id) {
     segments.forEach(seg=>L.polyline(seg, { color: '#24577A', weight: 3 }).addTo(mapObj));
     if (H && pts.length) L.circleMarker([H.lat, H.lon], { radius: 7, color: '#8A6700', weight: 2, fillColor: '#FBF1CF', fillOpacity: 1 }).addTo(mapObj).bindPopup(`<b>${esc(H.name || 'Zuhause')}</b><br>Start und Ende`);
     pts.forEach(({ p, S }) => L.circleMarker(p, { radius: 6, color: '#24577A', weight: 2, fillColor: S.status === 'fest' ? '#24577A' : '#fff', fillOpacity: 1 }).addTo(mapObj).bindPopup(`<b>${esc(S.name)}</b><br>${S.nights} N.`));
-    T.stations.forEach(S => (S.candidates || []).filter(c => !c.dropped && c.lat && c.id !== S.chosen).forEach(c => L.circleMarker([c.lat, c.lon], { radius: 4, color: '#8FB3CC', weight: 1, fillColor: '#8FB3CC', fillOpacity: .8 }).addTo(mapObj).bindPopup(esc(c.name))));
+    T.stations.forEach(S => (S.candidates || []).filter(c => eligible(c) && validCoords([c.lat,c.lon]) && c.id !== S.chosen).forEach(c => L.circleMarker([c.lat, c.lon], { radius: 4, color: '#8FB3CC', weight: 1, fillColor: '#8FB3CC', fillOpacity: .8 }).addTo(mapObj).bindPopup(esc(c.name))));
     mapObj.fitBounds(line, { padding: [20, 20] });
   } catch (e) { el.innerHTML = '<div class="empty">Karte konnte nicht geladen werden.</div>'; }
 }
@@ -1171,13 +1534,18 @@ function render() {
     html = r.v === 'eingabe' ? vEingabe(r.id) : r.v === 'bewertung' ? (r.sub ? vReview(r.id, r.sub) : vBewertung(r.id)) : r.v === 'station' ? vStation(r.id, r.sub) : r.v === 'verlauf' ? vVerlauf(r.id) : r.v === 'reise' ? vTripEdit(r.id) : r.v === 'kriterien' ? vTripCrit(r.id, r.sub) : vRoute(r.id);
   } else html = vHome();
   if (mapObj) { mapObj.remove(); mapObj = null; }
-  app.innerHTML = html; renderStatus();
+  app.innerHTML = '<div id="syncNotice"></div>'+html; renderStatus();
   drawSatMaps();
   if (r.id && view.trips[r.id] && (r.v === 'route' || !['eingabe', 'bewertung', 'station', 'verlauf', 'reise', 'kriterien'].includes(r.v))) drawMap(r.id);
 }
 
 /* ---------- Bedienung ---------- */
-document.addEventListener('click', async e => {
+function onAction(type,action){
+  document.addEventListener(type,async e=>{
+    try{await action(e)}catch(error){toast(error.message||'Aktion nicht gespeichert. Bitte prüfen.')}
+  });
+}
+onAction('click', async e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const r = route(), id = r.id, act = el.dataset.act;
   switch (act) {
@@ -1190,6 +1558,8 @@ document.addEventListener('click', async e => {
     case 'apiClear': lsDel('womoApiToken'); apiUsage=null; render(); break;
     case 'aiImport': await importReviews(); break;
     case 'aiRecheck': { const R=view.trips[id]?.reviews.find(x=>x.id===el.dataset.r); if(!R||reviewState(view.trips[id],R)!=='open')break; commit({t:'addInbox',trip:id,item:{id:'in-'+uid(),who:me(),text:'Bitte erneut bewerten (Route oder Kriterien geändert): '+R.title,re:R.id,ts:Date.now(),status:'neu'}}); location.hash='#/r/'+id+'/eingabe'; toast('Neue Prüfung im Eingang abgelegt'); break; }
+    case 'keepRemote': case 'retryConflict': resolveConflict(el.dataset.id,act==='retryConflict');break;
+    case 'reconnect': if(confirm('Offene Eingabe gesichert? Zur Anmeldung wechseln?'))render();break;
     case 'logout': logout(); break;
     case 'refresh': refreshReviews(true); checkUpdate(); break;
     case 'setMe': lsSet('me', el.dataset.w); render(); refreshReviews(); break;
@@ -1204,12 +1574,13 @@ document.addEventListener('click', async e => {
       if (!O) break;
       await sync(true);
       const fresh = view.trips[id], review = fresh && fresh.reviews.find(x => x.id === el.dataset.r), option = review && (review.options || []).find(o => o.k === el.dataset.k);
-      if (!review || reviewState(fresh,review)!=='open' || !option || !AiReviews.canDecide(view, fresh, review, option)) { toast('Bewertung nicht mehr aktuell – bitte neu bewerten'); break; }
+      if (!review || !equal(O,option) || reviewState(fresh,review)!=='open' || !option || !AiReviews.canDecide(view, fresh, review, option)) { toast('Bewertung nicht mehr aktuell – bitte neu bewerten'); break; }
       if (store.status !== 'ok' || store.pending.length) { toast('Bitte erst Dropbox abgleichen'); break; }
       const plan=campDecisionPlan(fresh,review,option);
       if(plan?.mode==='conflict'){toast('Campingplatz ausgeschlossen – bitte prüfen');break;}
        const other = (review.votes || {})[me() === 'J' ? 'A' : 'J'];
       if (other && other !== O.k && !confirm(`${me() === 'J' ? 'Anne' : 'Jörg'} hat ${other} vorgeschlagen. Trotzdem „${O.k} – ${O.title}“ entscheiden?`)) break;
+      if(plan&&plan.mode!=='already'&&!confirm(plan.mode==='insert'?'Neuen Platz „'+plan.camp+'“ in '+plan.place+' mit einer vorläufigen Nacht einfügen?':'Platz „'+plan.camp+'“ auswählen und betroffene Fahrten neu prüfen?'))break;
       commit({ t: 'decide', trip: id, r: review.id, k: option.k }); await sync(true); const saved = store.base.trips[id]?.reviews?.find(x => x.id === review.id); toast(saved?.done?.k === option.k ? ((option.ops||[]).length||plan?`${option.k} übernommen – Route aktualisiert`:`${option.k} übernommen – Route unverändert`) : 'Entscheidung nicht gespeichert – bitte prüfen'); break;
     }
     case 'delInbox': { const x = view.trips[id].inbox.find(y => y.id === el.dataset.i); if (x && confirm(`„${x.text.slice(0, 60)}${x.text.length > 60 ? '…' : ''}“ löschen?${x.status === 'bewertet' ? '\n\nDie Bewertung dazu bleibt erhalten.' : ''}`)) { commit({ t: 'delInbox', trip: id, id: x.id }); toast('Gelöscht'); } break; }
@@ -1225,20 +1596,26 @@ document.addEventListener('click', async e => {
     case 'mapBig': mapBig = !mapBig; render(); break;
     case 'allCrit': showAll[el.dataset.c] = !showAll[el.dataset.c]; render(); break;
     case 'satMap': satOpen[el.dataset.c] = !satOpen[el.dataset.c]; render(); break;
-    case 'pick': { const S = findSt(view.trips[id], r.sub); const st = el.dataset.st; const same = S.chosen === el.dataset.c && S.status === st;
+    case 'pick': { const S = findSt(view.trips[id], r.sub);
+      if(S.status==='fest'){
+        if(el.dataset.st!=='fest'||el.dataset.c!==S.chosen)return toast('Zuerst beim festen Platz die Markierung lösen.');
+        if(confirm('Feste Markierung lösen? Eine tatsächliche Reservierung bleibt bestehen.'))commit({t:'setStation',trip:id,s:r.sub,unlock:true,patch:{status:'offen'}});
+        break;
+      } const st = el.dataset.st; const same = S.chosen === el.dataset.c && S.status === st;
       commit({ t: 'setStation', trip: id, s: r.sub, patch: same ? { status: 'offen' } : { chosen: el.dataset.c, status: st } }); break; }
     case 'ort': { const S = findSt(view.trips[id], r.sub); if (S && (S.ort || 'offen') !== el.dataset.o) commit({ t: 'setStation', trip: id, s: r.sub, patch: { ort: el.dataset.o } }); break; }
     case 'delStation': { const S = findSt(view.trips[id], r.sub); if (S && confirm(`„${S.name}“ aus der Route entfernen?\n\nLässt sich im Verlauf zurücknehmen.`)) { commit({ t: 'delStation', trip: id, s: S.id }); location.hash = `#/r/${id}/route`; toast('Ort entfernt'); } break; }
     case 'clarified': commit({ t: 'clarified', trip: id, s: r.sub, c: el.dataset.c, item: el.dataset.i }); toast('Als geklärt markiert'); break;
-    case 'drop': commit({ t: 'dropCand', trip: id, s: r.sub, c: el.dataset.c }); break;
+    case 'drop': if(findSt(view.trips[id],r.sub)?.status==='fest'&&findSt(view.trips[id],r.sub)?.chosen===el.dataset.c)return toast('Fester Platz geschützt.');commit({ t: 'dropCand', trip: id, s: r.sub, c: el.dataset.c }); break;
     case 'nights': { const S = findSt(view.trips[id], r.sub); const n = Math.max(1, (+S.nights || 1) + (+el.dataset.d)); commit({ t: 'setStation', trip: id, s: r.sub, patch: { nights: n } }); break; }
-    case 'restore': { const H = view.trips[id].history.find(h => h.id === el.dataset.h); if (H && confirm(`Route auf den Stand „${H.title}“ zurücksetzen?`)) { commit({ t: 'restore', trip: id, h: H.id }); toast('Zurückgesetzt'); } break; }
+    case 'restore': { const H = view.trips[id].history.find(h => h.id === el.dataset.h); if (H && confirm(`Route, Platzwahl, Nächte und Gewichte auf „${H.title}“ zurücksetzen? Frühere Entscheidungen bleiben im Protokoll.`)) { commit({ t: 'restore', trip: id, h: H.id }); toast('Zurückgesetzt'); } break; }
     case 'resetW': commit({ t: 'resetWeight', trip: id, key: el.dataset.k }); break;
     case 'profTab': profTab = el.dataset.t; lsSet('profTab', profTab); render(); break;
-    case 'export': { const b = new Blob([JSON.stringify(view, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'womo-reisen-' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); break; }
+    case 'rescue':
+    case 'export': { const b = new Blob([JSON.stringify(act==='rescue'?{base:store.base,rev:store.rev,pending:store.pending,conflicts:store.conflicts,raw:corrupt?Object.fromEntries([STATE,'base','pending','rev','lastSync'].map(k=>[k,localStorage.getItem(LS+k)])):undefined}:view, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'womo-reisen-' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); break; }
   }
 });
-document.addEventListener('submit', async e => {
+onAction('submit', async e => {
   const f = e.target; const act = f.dataset.act; if (!act) return; e.preventDefault();
   const r = route(), id = r.id;
   if (act === 'code') { const code = f.querySelector('input').value; if (!code.trim()) return; try { await finishLogin(code); toast('Mit Dropbox verbunden'); location.hash = '#/'; render(); await sync(true); } catch (err) { toast('Anmeldung fehlgeschlagen: ' + err.message); } }
@@ -1265,18 +1642,29 @@ document.addEventListener('submit', async e => {
     commit({ t: 'addInbox', trip: id, item: { id: 'in-' + uid(), who: me(), text: `Gegenvorschlag zu „${R ? R.title : ''}“: ${text}`, re: f.dataset.r, ts: Date.now(), status: 'neu' } });
     commit({ t: 'rcomment', trip: id, r: f.dataset.r, item: { id: 'cm-' + uid(), who: me(), text: 'Gegenvorschlag: ' + text, ts: Date.now() } });
     toast('Gegenvorschlag im Eingang – wartet auf KI-Bewertung'); }
-  else if (act === 'tripEdit') { const name = f.name.value.trim(); if (!name) return toast('Bitte einen Namen eingeben'); commit({ t: 'setTrip', trip: id, patch: { name, period: f.period.value.trim(), start: f.start.value || '', notes: f.notes.value.replace(/\s+$/, '') } }); toast('Gespeichert'); location.hash = '#/bearbeiten'; }
+  else if (act === 'tripEdit') { const name = f.name.value.trim(); if (!name) return toast('Bitte einen Namen eingeben'); const patch={name,period:f.period.value.trim(),start:f.start.value||'',notes:f.notes.value.replace(/\s+$/, '')};
+    const guard={};
+    for(const k of Object.keys(patch)){
+      if(patch[k]===f.elements[k].defaultValue)delete patch[k];
+      else guard[k]=f.elements[k].defaultValue||null;
+      if(k in patch&&(view.trips[id]?.[k]??'')===f.elements[k].defaultValue)guard[k]=view.trips[id]?.[k]??null;
+    }
+    if(Object.keys(patch).length)commit({t:'setTrip',trip:id,patch,guard}); toast('Lokal gespeichert · Abgleich folgt'); location.hash = '#/bearbeiten'; }
   else if (act === 'inbox' && (attach[id] || []).length) { await submitAttachments(id, f.text.value.trim()); }
-  else if (act === 'inbox') { const text = f.text.value.trim(); if (!text) return; const last = view.trips[id].inbox[0]; if (last && last.text === text && Date.now() - last.ts < 10000) return; f.text.value = ''; commit({ t: 'addInbox', trip: id, item: { id: 'in-' + uid(), who: me(), text, ts: Date.now(), status: 'neu' } }); lsDel('draft-' + id); toast('Im Eingang abgelegt'); }
+  else if (act === 'inbox') { const text = f.text.value.trim(); if (!text) return; const last = view.trips[id].inbox[0]; if (last && last.text === text && Date.now() - last.ts < 10000) return; commit({ t: 'addInbox', trip: id, item: { id: 'in-' + uid(), who: me(), text, ts: Date.now(), status: 'neu' } }); lsDel('draft-' + id); toast('Im Eingang abgelegt'); }
   else if (act === 'comment') { const inp = f.querySelector('input'); const text = inp.value.trim(); if (!text) return; commit({ t: 'comment', trip: id, s: r.sub, c: f.dataset.c, item: { id: 'cm-' + uid(), who: me(), text, ts: Date.now() } }); }
   else if (act === 'rcomment') { const inp = f.querySelector('input'); const text = inp.value.trim(); if (!text) return; commit({ t: 'rcomment', trip: id, r: f.dataset.r, item: { id: 'cm-' + uid(), who: me(), text, ts: Date.now() } }); }
 });
 document.addEventListener('input', e => {
   const el = e.target;
-  if (el.id === 'idee') lsSet('draft-' + route().id, el.value);
+  if(el.form&&['tripEdit','newTrip','counter','comment','rcomment','apiClarify','stationPlacement','apiKey','code'].includes(el.form.dataset.act))el.form.dataset.dirty='1';
+  if(el.id==='idee'){
+    lsSet('draft-'+route().id,el.value);
+    if(lsGet('draft-'+route().id)!==el.value){el.form.dataset.dirty='1';toast('Entwurf nicht gespeichert. Bitte Text sichern.')}
+  }
   if (el.dataset.act === 'weight' || el.dataset.act === 'tweight') { const b = el.parentElement.querySelector('b'); if (b) b.textContent = el.value; }
 });
-document.addEventListener('change', async e => {
+onAction('change', async e => {
   const el = e.target;
   if (el.dataset.act === 'weight') commit({ t: 'setWeight', key: el.dataset.k, val: +el.value });
   if (el.dataset.act === 'tweight') { const id = route().id; const pw = view.profile.weights[el.dataset.k] ?? 0; commit(+el.value === pw ? { t: 'resetWeight', trip: id, key: el.dataset.k } : { t: 'setWeight', trip: id, key: el.dataset.k, val: +el.value }); }
@@ -1334,17 +1722,26 @@ document.addEventListener('paste', async e => {
 
 async function checkUpdate() {
   try { const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); const j = await r.json();
-    if (j.v > APP_VERSION && !document.querySelector('input:focus,textarea:focus')) location.replace(location.pathname + '?u=' + j.v + location.hash); } catch (e) {}
+    if (j.v > APP_VERSION && !editingInput()&&!store.pending.length&&!store.conflicts.length&&!storageProblem&&!uploading&&!apiBusy&&!Object.values(attach).some(a=>a.length)) location.replace(location.pathname + '?u=' + j.v + location.hash); } catch (e) {}
 }
 async function boot() {
   const q = new URLSearchParams(location.search);
   if (q.get('code')) { history.replaceState(null, '', location.pathname + '#/'); try { await finishLogin(q.get('code')); toast('Mit Dropbox verbunden'); } catch (err) { toast('Anmeldung fehlgeschlagen: ' + err.message); } }
   else if (q.get('error')) { history.replaceState(null, '', location.pathname + '#/einstellungen'); toast('Anmeldung abgebrochen'); }
   if (!connected()) store.status = 'off';
-  persist(); view = computeView(); render(); refreshReviews(); checkUpdate();
+  if(!corrupt){
+    const d=ensure(clone(store.base));
+    for(const op of store.pending){
+      if(!op.oid&&store.legacy&&!['addTrip','addInbox','aiImport','repairInitialPlan'].includes(op.t))op.uncertain=true;
+      prepareOp(op,d);
+      if(!op.uncertain)applyOp(d,clone(op));
+    }
+    try{if(!diskVersion)persist()}catch{}
+  }
+  view=computeView();render();if(!corrupt){refreshReviews();checkUpdate()}
 }
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refreshReviews(); checkUpdate(); } });
 window.addEventListener('online', () => refreshReviews());
-setInterval(() => { if (document.visibilityState === 'visible' && !store.pending.length) sync(); }, 60000);
+setInterval(() => { if (document.visibilityState === 'visible' && !editingInput()) sync(); }, 60000);
 boot();
